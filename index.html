@@ -306,7 +306,7 @@
         <input id="statusFile" type="file" accept="image/*,video/*" />
       </div>
       <div style="display:flex;gap:8px;">
-        <button class="btn" onclick="postStatus()">Post</button>
+        <button id="statusPostBtn" class="btn" onclick="postStatus()">Post</button>
         <button class="btn btn-sec" onclick="closeModal('statusModal')">Cancel</button>
       </div>
     </div>
@@ -358,6 +358,8 @@ let onlineMap = {};
 let ramChats = {};      // { phone: [ { from, text, img, ts } ] }
 let unreadMap = {};     // { phone: count }
 let statusMap = {};     // { phone: { name, text, img, ts } }
+let statusManifests = {};
+let statusChunks = {};
 let callLogs = [];      // RAM-only call history
 let currentChatPhone = null;
 
@@ -485,7 +487,7 @@ function connectMQTT() {
     document.getElementById("connDot").classList.add("on");
     mqttClient.subscribe(`${prefix}/presence/+`);
     mqttClient.subscribe(`${prefix}/msg/${me.phone}`);
-    mqttClient.subscribe(`${prefix}/status/+`);
+    mqttClient.subscribe(`${prefix}/status/#`);
     mqttClient.subscribe(`${prefix}/allowlist`);
     mqttClient.publish(`${prefix}/presence/${me.phone}`, JSON.stringify({ online: true, ts: Date.now() }), { retain: true });
     if (me.admin) publishAllowlist();
@@ -520,10 +522,27 @@ function connectMQTT() {
       } else if (topic === `${prefix}/msg/${me.phone}`) {
         handleIncomingMessage(data);
       } else if (topic.startsWith(`${prefix}/status/`)) {
-        const ph = topic.split("/").pop();
-        if (data && data.ts && Date.now() - data.ts < 86400000) {
-          statusMap[ph] = data;
-          renderStatusList();
+        const rest = topic.slice(`${prefix}/status/`.length).split("/");
+        if (rest.length === 1) {
+          const ph = rest[0];
+          if (data && data.ts && Date.now() - data.ts < 86400000) {
+            if (data.chunked) {
+              statusManifests[ph] = data;
+              tryAssembleStatus(ph);
+            } else {
+              statusMap[ph] = data;
+              renderStatusList();
+            }
+          }
+        } else if (rest.length === 3) {
+          const [ph, sid, idxStr] = rest;
+          const idx = parseInt(idxStr, 10);
+          if (data && typeof data.c === "string" && !isNaN(idx)) {
+            if (!statusChunks[ph]) statusChunks[ph] = {};
+            if (!statusChunks[ph][sid]) statusChunks[ph][sid] = {};
+            statusChunks[ph][sid][idx] = data.c;
+            tryAssembleStatus(ph);
+          }
         }
       }
     } catch (e) {}
@@ -714,29 +733,161 @@ function openStatusModal() {
   document.getElementById("statusModal").classList.add("active");
 }
 
+async function tryAssembleStatus(ph) {
+  const m = statusManifests[ph];
+  if (!m || !m.chunked) return;
+  const bag = statusChunks[ph] && statusChunks[ph][String(m.id)];
+  if (!bag) return;
+  for (let i = 0; i < m.total; i++) {
+    if (typeof bag[i] !== "string") return;
+  }
+  let fullStr = "";
+  for (let i = 0; i < m.total; i++) fullStr += bag[i];
+  try {
+    const st = await decryptObj(fullStr);
+    if (st && st.ts && Date.now() - st.ts < 86400000) {
+      statusMap[ph] = st;
+      renderStatusList();
+    }
+  } catch (e) {}
+}
+
+function mqttPublishAsync(topic, payload, opts) {
+  return new Promise((resolve) => {
+    if (!mqttClient || !mqttClient.connected) return resolve();
+    mqttClient.publish(topic, payload, opts, () => resolve());
+  });
+}
+
+function compressVideo(file) {
+  return new Promise((resolve) => {
+    if (typeof MediaRecorder === "undefined") return resolve(file);
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    v.muted = false;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.src = url;
+    const cleanup = (res) => {
+      try { URL.revokeObjectURL(url); } catch (e) {}
+      resolve(res);
+    };
+    const timer = setTimeout(() => cleanup(file), 90000);
+    v.onerror = () => { clearTimeout(timer); cleanup(file); };
+    v.onloadedmetadata = () => {
+      try {
+        const maxDim = 480;
+        const scale = Math.min(1, maxDim / Math.max(v.videoWidth || 480, v.videoHeight || 480));
+        const w = Math.max(2, Math.round((v.videoWidth || 480) * scale) & ~1);
+        const h = Math.max(2, Math.round((v.videoHeight || 480) * scale) & ~1);
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        const stream = canvas.captureStream(24);
+        let audioCtxLocal = null;
+        try {
+          if (v.captureStream) {
+            v.captureStream().getAudioTracks().forEach(t => stream.addTrack(t));
+          } else if (window.AudioContext || window.webkitAudioContext) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            audioCtxLocal = new AC();
+            const src = audioCtxLocal.createMediaElementSource(v);
+            const dest = audioCtxLocal.createMediaStreamDestination();
+            src.connect(dest);
+            dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+          }
+        } catch (e) {}
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8") ? "video/webm;codecs=vp8" :
+                     (MediaRecorder.isTypeSupported("video/webm") ? "video/webm" : "");
+        const rec = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 650000 })
+                         : new MediaRecorder(stream, { videoBitsPerSecond: 650000 });
+        const chunks = [];
+        rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+        rec.onstop = () => {
+          clearTimeout(timer);
+          try { if (audioCtxLocal) audioCtxLocal.close(); } catch (e) {}
+          const blob = new Blob(chunks, { type: mime || "video/webm" });
+          if (blob.size > 0 && blob.size < file.size) cleanup(blob);
+          else cleanup(file);
+        };
+        let rafId = 0;
+        const draw = () => {
+          if (v.paused || v.ended) return;
+          ctx.drawImage(v, 0, 0, w, h);
+          rafId = requestAnimationFrame(draw);
+        };
+        v.onended = () => {
+          cancelAnimationFrame(rafId);
+          if (rec.state !== "inactive") rec.stop();
+        };
+        rec.start(500);
+        v.play().then(() => draw()).catch(() => {
+          clearTimeout(timer);
+          if (rec.state !== "inactive") rec.stop();
+          cleanup(file);
+        });
+      } catch (e) {
+        clearTimeout(timer);
+        cleanup(file);
+      }
+    };
+  });
+}
+
 async function postStatus() {
   const text = document.getElementById("statusText").value.trim();
-  const file = document.getElementById("statusFile").files[0];
+  const fileEl = document.getElementById("statusFile");
+  const file = fileEl.files[0];
   if (!text && !file) return;
+  const btn = document.getElementById("statusPostBtn");
+  const setBtn = (lbl, dis) => { if (btn) { btn.textContent = lbl; btn.disabled = dis; } };
+
   const finish = async (img, video) => {
+    setBtn("Upload ho raha hai...", true);
     const st = { name: me.name, text, img: img || "", video: video || "", ts: Date.now() };
     statusMap[me.phone] = st;
     renderStatusList();
     closeModal("statusModal");
+    document.getElementById("statusText").value = "";
+    fileEl.value = "";
+    setBtn("Post", false);
     if (mqttClient && mqttClient.connected) {
       const enc = await encryptObj(st);
-      mqttClient.publish(`dudes/v1/${GROUP_ID}/status/${me.phone}`, enc, { retain: true });
+      const CHUNK = 400000;
+      const baseTopic = `dudes/v1/${GROUP_ID}/status/${me.phone}`;
+      if (enc.length <= CHUNK) {
+        await mqttPublishAsync(baseTopic, enc, { qos: 1, retain: true });
+      } else {
+        const total = Math.ceil(enc.length / CHUNK);
+        for (let i = 0; i < total; i++) {
+          const slice = enc.slice(i * CHUNK, (i + 1) * CHUNK);
+          const cEnc = await encryptObj({ c: slice });
+          await mqttPublishAsync(`${baseTopic}/${st.ts}/${i}`, cEnc, { qos: 1, retain: true });
+          await new Promise(r => setTimeout(r, 25));
+        }
+        const manifest = await encryptObj({ chunked: true, id: st.ts, total, ts: st.ts });
+        await mqttPublishAsync(baseTopic, manifest, { qos: 1, retain: true });
+      }
     }
   };
+
   if (file && file.type && file.type.startsWith("video/")) {
-    if (file.size > 4 * 1024 * 1024) {
-      alert("Video 4MB se chhota rakho");
+    if (file.size > 25 * 1024 * 1024) {
+      alert("Video 25MB se chhota rakho");
       return;
     }
+    let finalBlob = file;
+    if (file.size > 3 * 1024 * 1024) {
+      setBtn("Compress ho raha hai...", true);
+      finalBlob = await compressVideo(file);
+    }
+    setBtn("Upload ho raha hai...", true);
     const reader = new FileReader();
     reader.onload = (e) => finish("", e.target.result);
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(finalBlob);
   } else if (file) {
+    setBtn("Upload ho raha hai...", true);
     compressImage(file, 720, (img) => finish(img, ""));
   } else {
     finish("", "");
@@ -993,7 +1144,7 @@ function stopRingtone() {
   if (ringTimer) { clearInterval(ringTimer); ringTimer = null; }
 }
 function esc(s) {
-  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  return String(s).replace(/[&<>\"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
 
 if (me && members[me.phone]) initApp();
