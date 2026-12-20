@@ -442,10 +442,30 @@ let audioCtx = null;
   } catch (e) {}
 })();
 
+let _cachedAesKey = null;
 async function getAesKey() {
+  if (_cachedAesKey) return _cachedAesKey;
   const enc = new TextEncoder().encode(SECRET_KEY_RAW);
   const hash = await crypto.subtle.digest("SHA-256", enc);
-  return crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  _cachedAesKey = await crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  return _cachedAesKey;
+}
+
+function uint8ToBase64(buf) {
+  const parts = [];
+  const CHUNK = 0x8000;
+  for (let i = 0; i < buf.length; i += CHUNK) {
+    parts.push(String.fromCharCode.apply(null, buf.subarray(i, i + CHUNK)));
+  }
+  return btoa(parts.join(""));
+}
+
+function base64ToUint8(b64) {
+  const bin = atob(b64);
+  const len = bin.length;
+  const buf = new Uint8Array(len);
+  for (let i = 0; i < len; i++) buf[i] = bin.charCodeAt(i);
+  return buf;
 }
 
 async function encryptObj(obj) {
@@ -456,17 +476,13 @@ async function encryptObj(obj) {
   const buf = new Uint8Array(iv.length + ct.byteLength);
   buf.set(iv, 0);
   buf.set(new Uint8Array(ct), iv.length);
-  let bin = "";
-  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
-  return btoa(bin);
+  return uint8ToBase64(buf);
 }
 
 async function decryptObj(b64) {
-  const bin = atob(b64);
-  const buf = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-  const iv = buf.slice(0, 12);
-  const ct = buf.slice(12);
+  const buf = base64ToUint8(b64);
+  const iv = buf.subarray(0, 12);
+  const ct = buf.subarray(12);
   const key = await getAesKey();
   const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
   return JSON.parse(new TextDecoder().decode(pt));
@@ -626,6 +642,19 @@ function connectMQTT() {
       return;
     }
 
+    if (topic.startsWith(`${prefix}/status/`)) {
+      const restPre = topic.slice(`${prefix}/status/`.length).split("/");
+      if (restPre.length === 3) {
+        const [phPre, sidPre] = restPre;
+        const sidNum = parseInt(sidPre, 10);
+        if (!isNaN(sidNum)) {
+          if (Date.now() - sidNum >= 86400000) return;
+          if (statusMap[phPre] && statusMap[phPre].ts >= sidNum) return;
+          if (statusManifests[phPre] && statusManifests[phPre].ts > sidNum) return;
+        }
+      }
+    }
+
     try {
       const data = await decryptObj(raw);
       if (topic === `${prefix}/allowlist`) {
@@ -643,11 +672,12 @@ function connectMQTT() {
         if (rest.length === 1) {
           const ph = rest[0];
           if (data && data.ts && Date.now() - data.ts < 86400000) {
+            if (statusMap[ph] && statusMap[ph].ts >= data.ts) return;
             if (data.chunked) {
               statusManifests[ph] = data;
               tryAssembleStatus(ph);
             } else {
-              setStatusEntry(ph, data);
+              await setStatusEntry(ph, data);
               renderStatusList();
             }
           }
@@ -854,35 +884,42 @@ function openStatusModal() {
 }
 
 const statusAssembling = {};
-function dataUrlToBlobUrl(dataUrl) {
+async function dataUrlToBlobUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return dataUrl;
   try {
-    const comma = dataUrl.indexOf(",");
-    if (comma === -1) return dataUrl;
-    const header = dataUrl.slice(5, comma);
-    const mime = header.split(";")[0] || "application/octet-stream";
-    const bin = atob(dataUrl.slice(comma + 1));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
   } catch (e) {
     return dataUrl;
   }
 }
-function setStatusEntry(ph, st) {
+async function setStatusEntry(ph, st) {
   const prev = statusMap[ph];
   if (prev && prev !== st) {
     if (prev._videoUrl && prev._videoUrl.startsWith("blob:")) try { URL.revokeObjectURL(prev._videoUrl); } catch (e) {}
     if (prev._imgUrl && prev._imgUrl.startsWith("blob:")) try { URL.revokeObjectURL(prev._imgUrl); } catch (e) {}
   }
-  if (st.video && !st._videoUrl) st._videoUrl = dataUrlToBlobUrl(st.video);
-  if (st.img && !st._imgUrl) st._imgUrl = dataUrlToBlobUrl(st.img);
+  if (st.video && !st._videoUrl) {
+    st._videoUrl = await dataUrlToBlobUrl(st.video);
+    st.hasVideo = true;
+    st.video = "";
+  } else if (st._videoUrl) {
+    st.hasVideo = true;
+  }
+  if (st.img && !st._imgUrl) {
+    st._imgUrl = await dataUrlToBlobUrl(st.img);
+    st.hasImg = true;
+    st.img = "";
+  } else if (st._imgUrl) {
+    st.hasImg = true;
+  }
   statusMap[ph] = st;
 }
 async function tryAssembleStatus(ph) {
   const m = statusManifests[ph];
   if (!m || !m.chunked) return;
-  if (statusMap[ph] && statusMap[ph].ts === m.ts) return;
+  if (statusMap[ph] && statusMap[ph].ts >= m.ts) return;
   if (statusAssembling[ph] === m.id) return;
   const bag = statusChunks[ph] && statusChunks[ph][String(m.id)];
   if (!bag) return;
@@ -890,12 +927,14 @@ async function tryAssembleStatus(ph) {
     if (typeof bag[i] !== "string") return;
   }
   statusAssembling[ph] = m.id;
-  let fullStr = "";
-  for (let i = 0; i < m.total; i++) fullStr += bag[i];
+  const parts = [];
+  for (let i = 0; i < m.total; i++) parts.push(bag[i]);
+  const fullStr = parts.join("");
+  if (statusChunks[ph]) delete statusChunks[ph][String(m.id)];
   try {
     const st = await decryptObj(fullStr);
     if (st && st.ts && Date.now() - st.ts < 86400000) {
-      setStatusEntry(ph, st);
+      await setStatusEntry(ph, st);
       renderStatusList();
     }
   } catch (e) {}
@@ -913,7 +952,7 @@ function compressVideo(file) {
     if (typeof MediaRecorder === "undefined") return resolve(file);
     const url = URL.createObjectURL(file);
     const v = document.createElement("video");
-    v.muted = false;
+    v.muted = true;
     v.playsInline = true;
     v.preload = "auto";
     v.src = url;
@@ -992,17 +1031,29 @@ async function postStatus() {
   const btn = document.getElementById("statusPostBtn");
   const setBtn = (lbl, dis) => { if (btn) { btn.textContent = lbl; btn.disabled = dis; } };
 
-  const finish = async (img, video) => {
+  const finish = async (img, video, localVideoBlob) => {
     setBtn("Upload ho raha hai...", true);
-    const st = { name: me.name, text, img: img || "", video: video || "", ts: Date.now() };
-    setStatusEntry(me.phone, st);
+    const tsNow = Date.now();
+    const localSt = {
+      name: me.name,
+      text,
+      img: "",
+      video: "",
+      hasImg: !!img,
+      hasVideo: !!(video || localVideoBlob),
+      _imgUrl: img ? await dataUrlToBlobUrl(img) : "",
+      _videoUrl: localVideoBlob ? URL.createObjectURL(localVideoBlob) : "",
+      ts: tsNow
+    };
+    await setStatusEntry(me.phone, localSt);
     renderStatusList();
     closeModal("statusModal");
     document.getElementById("statusText").value = "";
     fileEl.value = "";
     setBtn("Post", false);
     if (mqttClient && mqttClient.connected) {
-      const enc = await encryptObj(st);
+      const payloadSt = { name: me.name, text, img: img || "", video: video || "", ts: tsNow };
+      const enc = await encryptObj(payloadSt);
       const CHUNK = 400000;
       const baseTopic = `dudes/v1/${GROUP_ID}/status/${me.phone}`;
       if (enc.length <= CHUNK) {
@@ -1012,10 +1063,10 @@ async function postStatus() {
         for (let i = 0; i < total; i++) {
           const slice = enc.slice(i * CHUNK, (i + 1) * CHUNK);
           const cEnc = await encryptObj({ c: slice });
-          await mqttPublishAsync(`${baseTopic}/${st.ts}/${i}`, cEnc, { qos: 1, retain: true });
+          await mqttPublishAsync(`${baseTopic}/${tsNow}/${i}`, cEnc, { qos: 1, retain: true });
           await new Promise(r => setTimeout(r, 25));
         }
-        const manifest = await encryptObj({ chunked: true, id: st.ts, total, ts: st.ts });
+        const manifest = await encryptObj({ chunked: true, id: tsNow, total, ts: tsNow });
         await mqttPublishAsync(baseTopic, manifest, { qos: 1, retain: true });
       }
     }
@@ -1033,7 +1084,7 @@ async function postStatus() {
     }
     setBtn("Upload ho raha hai...", true);
     const reader = new FileReader();
-    reader.onload = (e) => finish("", e.target.result);
+    reader.onload = (e) => finish("", e.target.result, finalBlob);
     reader.readAsDataURL(finalBlob);
   } else if (file) {
     setBtn("Upload ho raha hai...", true);
@@ -1059,7 +1110,7 @@ function renderStatusList() {
       <div class="avatar"><div class="status-ring"></div>${s.name[0].toUpperCase()}</div>
       <div class="row-mid">
         <div class="row-name">${esc(s.name)}</div>
-        <div class="row-sub">${t} • ${s.video ? '🎥 Video' : (s.img ? '📷 Photo' : esc(s.text))}</div>
+        <div class="row-sub">${t} • ${(s.hasVideo || s.video || s._videoUrl) ? '🎥 Video' : ((s.hasImg || s.img || s._imgUrl) ? '📷 Photo' : esc(s.text))}</div>
       </div>
     </div>`;
   }).join("");
@@ -1073,21 +1124,20 @@ function viewStatus(ph) {
   const body = document.getElementById("svBody");
   body.innerHTML = "";
   let vidEl = null;
-  if (s.video) {
-    if (!s._videoUrl) s._videoUrl = dataUrlToBlobUrl(s.video);
+  if (s._videoUrl || s.video) {
     vidEl = document.createElement("video");
-    vidEl.src = s._videoUrl;
+    vidEl.src = s._videoUrl || s.video;
     vidEl.controls = true;
-    vidEl.autoplay = true;
     vidEl.playsInline = true;
+    vidEl.setAttribute("playsinline", "");
+    vidEl.setAttribute("webkit-playsinline", "");
     vidEl.preload = "auto";
-    vidEl.style.cssText = "max-width:100%;max-height:75vh;border-radius:10px;";
+    vidEl.style.cssText = "max-width:100%;max-height:75vh;border-radius:10px;transform:translateZ(0);";
     body.appendChild(vidEl);
   }
-  if (s.img) {
-    if (!s._imgUrl) s._imgUrl = dataUrlToBlobUrl(s.img);
+  if (s._imgUrl || s.img) {
     const imgEl = document.createElement("img");
-    imgEl.src = s._imgUrl;
+    imgEl.src = s._imgUrl || s.img;
     body.appendChild(imgEl);
   }
   if (s.text) {
