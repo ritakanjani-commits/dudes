@@ -302,8 +302,8 @@
         <input id="statusText" type="text" placeholder="Kya chal raha hai?" />
       </div>
       <div class="field">
-        <label>Ya Photo Chuno (optional)</label>
-        <input id="statusFile" type="file" accept="image/*" />
+        <label>Ya Photo / Video Chuno (optional)</label>
+        <input id="statusFile" type="file" accept="image/*,video/*" />
       </div>
       <div style="display:flex;gap:8px;">
         <button class="btn" onclick="postStatus()">Post</button>
@@ -718,8 +718,8 @@ async function postStatus() {
   const text = document.getElementById("statusText").value.trim();
   const file = document.getElementById("statusFile").files[0];
   if (!text && !file) return;
-  const finish = async (img) => {
-    const st = { name: me.name, text, img: img || "", ts: Date.now() };
+  const finish = async (img, video) => {
+    const st = { name: me.name, text, img: img || "", video: video || "", ts: Date.now() };
     statusMap[me.phone] = st;
     renderStatusList();
     closeModal("statusModal");
@@ -728,8 +728,19 @@ async function postStatus() {
       mqttClient.publish(`dudes/v1/${GROUP_ID}/status/${me.phone}`, enc, { retain: true });
     }
   };
-  if (file) compressImage(file, 720, finish);
-  else finish("");
+  if (file && file.type && file.type.startsWith("video/")) {
+    if (file.size > 4 * 1024 * 1024) {
+      alert("Video 4MB se chhota rakho");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => finish("", e.target.result);
+    reader.readAsDataURL(file);
+  } else if (file) {
+    compressImage(file, 720, (img) => finish(img, ""));
+  } else {
+    finish("", "");
+  }
 }
 
 function renderStatusList() {
@@ -748,7 +759,7 @@ function renderStatusList() {
       <div class="avatar"><div class="status-ring"></div>${s.name[0].toUpperCase()}</div>
       <div class="row-mid">
         <div class="row-name">${esc(s.name)}</div>
-        <div class="row-sub">${t} • ${s.img ? '📷 Photo' : esc(s.text)}</div>
+        <div class="row-sub">${t} • ${s.video ? '🎥 Video' : (s.img ? '📷 Photo' : esc(s.text))}</div>
       </div>
     </div>`;
   }).join("");
@@ -760,11 +771,13 @@ function viewStatus(ph) {
   document.getElementById("svName").textContent = s.name;
   document.getElementById("svTime").textContent = new Date(s.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   document.getElementById("svBody").innerHTML =
+    (s.video ? `<video src="${s.video}" controls autoplay playsinline style="max-width:100%;max-height:75vh;border-radius:10px;"></video>` : '') +
     (s.img ? `<img src="${s.img}" />` : '') +
     (s.text ? `<div class="sv-text">${esc(s.text)}</div>` : '');
   document.getElementById("statusViewer").classList.add("active");
 }
 function closeStatusViewer() {
+  document.getElementById("svBody").innerHTML = "";
   document.getElementById("statusViewer").classList.remove("active");
 }
 
