@@ -211,7 +211,7 @@
         <label>4 Digit PIN</label>
         <input id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" />
       </div>
-      <button class="btn" onclick="doLogin()">Login</button>
+      <button id="loginBtn" class="btn" onclick="doLogin()">Login</button>
       <div id="loginErr" class="err"></div>
     </div>
   </div>
@@ -425,13 +425,53 @@ function showScreen(id) {
   document.getElementById(id).classList.add("active");
 }
 
-function doLogin() {
+let allowlistSynced = false;
+function syncAllowlistFromMQTT(timeoutMs) {
+  return new Promise((resolve) => {
+    if (allowlistSynced) return resolve();
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    const timer = setTimeout(() => { try { c.end(true); } catch (e) {} finish(); }, timeoutMs || 3500);
+    let c;
+    try {
+      c = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+        clientId: `d_pre_${Math.random().toString(16).slice(2, 8)}`,
+        clean: true,
+        reconnectPeriod: 0
+      });
+      c.on("connect", () => c.subscribe(`dudes/v1/${GROUP_ID}/allowlist`));
+      c.on("message", async (topic, payload) => {
+        try {
+          const data = await decryptObj(payload.toString());
+          if (data && data.members) {
+            members = { ...members, ...data.members };
+            localStorage.setItem("dudes_members", JSON.stringify(members));
+            allowlistSynced = true;
+          }
+        } catch (e) {}
+        clearTimeout(timer);
+        try { c.end(true); } catch (e) {}
+        finish();
+      });
+      c.on("error", () => { clearTimeout(timer); try { c.end(true); } catch (e) {} finish(); });
+    } catch (e) { clearTimeout(timer); finish(); }
+  });
+}
+
+async function doLogin() {
   const phone = cleanPhone(document.getElementById("loginPhone").value);
   const pin = document.getElementById("loginPin").value.trim();
   const err = document.getElementById("loginErr");
+  const btn = document.getElementById("loginBtn");
   if (phone.length !== 10 || pin.length !== 4) {
     err.textContent = "10 digit number aur 4 digit PIN daalo";
     return;
+  }
+  if (!members[phone] && !allowlistSynced) {
+    err.textContent = "";
+    if (btn) { btn.textContent = "Checking..."; btn.disabled = true; }
+    await syncAllowlistFromMQTT(3500);
+    if (btn) { btn.textContent = "Login"; btn.disabled = false; }
   }
   const m = members[phone];
   if (!m) {
@@ -552,7 +592,7 @@ function connectMQTT() {
 async function publishAllowlist() {
   if (!mqttClient || !mqttClient.connected) return;
   const enc = await encryptObj({ members, ts: Date.now() });
-  mqttClient.publish(`dudes/v1/${GROUP_ID}/allowlist`, enc, { retain: true });
+  mqttClient.publish(`dudes/v1/${GROUP_ID}/allowlist`, enc, { qos: 1, retain: true });
 }
 
 function connectPeer() {
@@ -1147,7 +1187,7 @@ function esc(s) {
   return String(s).replace(/[&<>\"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
 
-if (me && members[me.phone]) initApp();
+if (me && members[me.phone]) initApp(); else syncAllowlistFromMQTT(3500);
 </script>
 </body>
 </html>
