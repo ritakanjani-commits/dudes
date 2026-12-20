@@ -4,42 +4,268 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
     private static final int PERMISSION_REQUEST_CODE = 1001;
     private static final String APP_URL = "https://ritakanjani-commits.github.io/dudes/";
+    private static final String SECRET_EXPRESSION = "2412+2412";
+
+    private FrameLayout rootLayout;
+    private LinearLayout calculatorLayout;
     private WebView webView;
+    private boolean webLoaded = false;
+
+    private TextView exprView;
+    private TextView resultView;
+    private String currentExpr = "";
+    private boolean justEvaluated = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0b141a"));
-        setContentView(webView);
+        rootLayout = new FrameLayout(this);
+        rootLayout.setBackgroundColor(Color.parseColor("#121212"));
 
-        WebSettings settings = webView.getSettings();
+        calculatorLayout = buildCalculatorView();
+        webView = buildWebView();
+        webView.setVisibility(View.GONE);
+
+        rootLayout.addView(calculatorLayout, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        rootLayout.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        setContentView(rootLayout);
+    }
+
+    private LinearLayout buildCalculatorView() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackgroundColor(Color.parseColor("#121212"));
+        int pad = dp(16);
+        container.setPadding(pad, dp(32), pad, dp(20));
+
+        LinearLayout displayBox = new LinearLayout(this);
+        displayBox.setOrientation(LinearLayout.VERTICAL);
+        displayBox.setGravity(Gravity.BOTTOM | Gravity.END);
+        LinearLayout.LayoutParams displayParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.3f);
+        displayBox.setPadding(dp(8), dp(16), dp(8), dp(20));
+
+        exprView = new TextView(this);
+        exprView.setText("");
+        exprView.setTextColor(Color.parseColor("#8E8E93"));
+        exprView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        exprView.setGravity(Gravity.END);
+        exprView.setSingleLine(false);
+        exprView.setMaxLines(2);
+
+        resultView = new TextView(this);
+        resultView.setText("0");
+        resultView.setTextColor(Color.WHITE);
+        resultView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 54);
+        resultView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        resultView.setGravity(Gravity.END);
+        resultView.setSingleLine(true);
+
+        displayBox.addView(exprView);
+        displayBox.addView(resultView);
+        container.addView(displayBox, displayParams);
+
+        String[][] rows = {
+                {"C", "⌫", "%", "÷"},
+                {"7", "8", "9", "×"},
+                {"4", "5", "6", "-"},
+                {"1", "2", "3", "+"},
+                {"00", "0", ".", "="}
+        };
+
+        for (String[] row : rows) {
+            LinearLayout rowLayout = new LinearLayout(this);
+            rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.8f);
+            rowParams.setMargins(0, dp(6), 0, dp(6));
+
+            for (String label : row) {
+                Button btn = createCalcButton(label);
+                LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+                btnParams.setMargins(dp(6), 0, dp(6), 0);
+                rowLayout.addView(btn, btnParams);
+            }
+            container.addView(rowLayout, rowParams);
+        }
+
+        return container;
+    }
+
+    private Button createCalcButton(final String label) {
+        Button btn = new Button(this);
+        btn.setText(label);
+        btn.setAllCaps(false);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+
+        int bgColor;
+        int textColor = Color.WHITE;
+        if ("=".equals(label)) {
+            bgColor = Color.parseColor("#FF9500");
+        } else if ("÷".equals(label) || "×".equals(label) || "-".equals(label) || "+".equals(label)) {
+            bgColor = Color.parseColor("#FF9500");
+        } else if ("C".equals(label) || "⌫".equals(label) || "%".equals(label)) {
+            bgColor = Color.parseColor("#3A3A3C");
+        } else {
+            bgColor = Color.parseColor("#242426");
+        }
+
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.RECTANGLE);
+        shape.setCornerRadius(dp(24));
+        shape.setColor(bgColor);
+        btn.setBackground(shape);
+        btn.setTextColor(textColor);
+
+        btn.setOnClickListener(v -> onCalcKey(label));
+        return btn;
+    }
+
+    private void onCalcKey(String key) {
+        if ("C".equals(key)) {
+            currentExpr = "";
+            justEvaluated = false;
+            exprView.setText("");
+            resultView.setText("0");
+            return;
+        }
+
+        if ("⌫".equals(key)) {
+            if (justEvaluated) {
+                currentExpr = "";
+                justEvaluated = false;
+                exprView.setText("");
+                resultView.setText("0");
+                return;
+            }
+            if (!currentExpr.isEmpty()) {
+                currentExpr = currentExpr.substring(0, currentExpr.length() - 1);
+                resultView.setText(currentExpr.isEmpty() ? "0" : currentExpr);
+            }
+            return;
+        }
+
+        if ("=".equals(key)) {
+            String normalized = currentExpr.replace(" ", "").replace("×", "*").replace("÷", "/");
+            if (SECRET_EXPRESSION.equals(normalized)) {
+                openDudes();
+                return;
+            }
+            if (normalized.isEmpty()) {
+                return;
+            }
+            exprView.setText(currentExpr + " =");
+            String eval = evaluateExpression(normalized);
+            resultView.setText(eval);
+            currentExpr = "Error".equals(eval) ? "" : eval;
+            justEvaluated = true;
+            return;
+        }
+
+        boolean isOperator = "+".equals(key) || "-".equals(key) || "×".equals(key) || "÷".equals(key) || "%".equals(key);
+        if (justEvaluated) {
+            if (!isOperator) {
+                currentExpr = "";
+                exprView.setText("");
+            }
+            justEvaluated = false;
+        }
+
+        if (isOperator && !"%".equals(key)) {
+            if (currentExpr.isEmpty()) {
+                if ("-".equals(key)) {
+                    currentExpr = "-";
+                }
+            } else {
+                char last = currentExpr.charAt(currentExpr.length() - 1);
+                if (last == '+' || last == '-' || last == '×' || last == '÷') {
+                    currentExpr = currentExpr.substring(0, currentExpr.length() - 1) + key;
+                } else {
+                    currentExpr += key;
+                }
+            }
+        } else {
+            if (".".equals(key)) {
+                int lastOp = Math.max(
+                        Math.max(currentExpr.lastIndexOf('+'), currentExpr.lastIndexOf('-')),
+                        Math.max(currentExpr.lastIndexOf('×'), currentExpr.lastIndexOf('÷'))
+                );
+                String tail = currentExpr.substring(lastOp + 1);
+                if (tail.contains(".")) {
+                    return;
+                }
+                if (tail.isEmpty()) {
+                    currentExpr += "0";
+                }
+            }
+            currentExpr += key;
+        }
+
+        resultView.setText(currentExpr.isEmpty() ? "0" : currentExpr);
+    }
+
+    private void openDudes() {
+        currentExpr = "";
+        justEvaluated = false;
+        exprView.setText("");
+        resultView.setText("0");
+
+        calculatorLayout.setVisibility(View.GONE);
+        webView.setVisibility(View.VISIBLE);
+        requestRuntimePermissions();
+        if (!webLoaded) {
+            webView.loadUrl(APP_URL);
+            webLoaded = true;
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private WebView buildWebView() {
+        WebView wv = new WebView(this);
+        wv.setBackgroundColor(Color.parseColor("#0b141a"));
+
+        WebSettings settings = wv.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
 
-        webView.setWebViewClient(new WebViewClient());
-        webView.setWebChromeClient(new WebChromeClient() {
+        wv.setWebViewClient(new WebViewClient());
+        wv.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
@@ -58,9 +284,7 @@ public class MainActivity extends AppCompatActivity {
                 });
             }
         });
-
-        requestRuntimePermissions();
-        webView.loadUrl(APP_URL);
+        return wv;
     }
 
     private void requestRuntimePermissions() {
@@ -83,10 +307,94 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
+        if (webView.getVisibility() == View.VISIBLE) {
+            if (webView.canGoBack()) {
+                webView.goBack();
+            } else {
+                webView.setVisibility(View.GONE);
+                calculatorLayout.setVisibility(View.VISIBLE);
+            }
         } else {
             super.onBackPressed();
+        }
+    }
+
+    private int dp(int value) {
+        return (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
+    }
+
+    private String evaluateExpression(final String expr) {
+        try {
+            double value = new Object() {
+                int pos = -1, ch;
+
+                void nextChar() {
+                    ch = (++pos < expr.length()) ? expr.charAt(pos) : -1;
+                }
+
+                boolean eat(int charToEat) {
+                    while (ch == ' ') nextChar();
+                    if (ch == charToEat) {
+                        nextChar();
+                        return true;
+                    }
+                    return false;
+                }
+
+                double parse() {
+                    nextChar();
+                    double x = parseExpression();
+                    if (pos < expr.length()) throw new RuntimeException("Unexpected");
+                    return x;
+                }
+
+                double parseExpression() {
+                    double x = parseTerm();
+                    for (;;) {
+                        if (eat('+')) x += parseTerm();
+                        else if (eat('-')) x -= parseTerm();
+                        else return x;
+                    }
+                }
+
+                double parseTerm() {
+                    double x = parseFactor();
+                    for (;;) {
+                        if (eat('*')) x *= parseFactor();
+                        else if (eat('/')) {
+                            double d = parseFactor();
+                            if (d == 0) throw new ArithmeticException("Div0");
+                            x /= d;
+                        } else return x;
+                    }
+                }
+
+                double parseFactor() {
+                    if (eat('+')) return parseFactor();
+                    if (eat('-')) return -parseFactor();
+                    double x;
+                    int startPos = this.pos;
+                    if ((ch >= '0' && ch <= '9') || ch == '.') {
+                        while ((ch >= '0' && ch <= '9') || ch == '.') nextChar();
+                        x = Double.parseDouble(expr.substring(startPos, this.pos));
+                    } else {
+                        throw new RuntimeException("Unexpected");
+                    }
+                    while (eat('%')) {
+                        x /= 100.0;
+                    }
+                    return x;
+                }
+            }.parse();
+
+            if (Double.isNaN(value) || Double.isInfinite(value)) {
+                return "Error";
+            }
+            BigDecimal bd = BigDecimal.valueOf(value).setScale(10, RoundingMode.HALF_UP).stripTrailingZeros();
+            return bd.toPlainString();
+        } catch (Exception e) {
+            return "Error";
         }
     }
 }

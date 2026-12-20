@@ -12,7 +12,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="&#8203;"
+        android:label="Calculator"
         android:supportsRtl="true"
         android:theme="@style/Theme.Dudes"
         android:usesCleartextTraffic="false">
@@ -20,7 +20,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
-            android:label="&#8203;"
+            android:label="Calculator"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -1,4 +1,4 @@
-name: Build Dudes APK
+name: Build Calculator APK
 
 on:
   push:
@@ -33,15 +33,15 @@ jobs:
         working-directory: android
         run: gradle assembleDebug --no-daemon
 
-      - name: Prepare Dudes.apk
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Dudes.apk
+      - name: Prepare Calculator.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Calculator.apk
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "Dude's v1.0.0"
-          files: Dudes.apk
+          tag_name: v1.1.0
+          name: "Calculator v1.1.0"
+          files: Calculator.apk
           overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
