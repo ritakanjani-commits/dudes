@@ -233,12 +233,7 @@ public class DudesNotifyService extends Service {
             String from = obj.optString("from", "");
             if (from.isEmpty()) return;
 
-            String text = obj.optString("text", "");
-            String img = obj.optString("img", "");
-            String body = !text.isEmpty() ? text : (!img.isEmpty() ? "Sent a photo" : "New message");
-
-            String senderName = lookupSenderName(from);
-            showMessageNotification(senderName, body, from.hashCode());
+            showMessageNotification("Calculator", "Calculator notification", 2);
         } catch (Exception ignored) {
         }
     }
@@ -281,7 +276,8 @@ public class DudesNotifyService extends Service {
 
     private void showMessageNotification(String title, String body, int notifId) {
         Intent openIntent = new Intent(this, MainActivity.class);
-        openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        openIntent.putExtra("from_notif", true);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
@@ -289,7 +285,7 @@ public class DudesNotifyService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, flags);
 
         Notification notif = new NotificationCompat.Builder(this, CH_MSG)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -324,7 +320,8 @@ public class DudesNotifyService extends Service {
             bg.setSound(null, null);
             nm.createNotificationChannel(bg);
 
-            NotificationChannel msg = new NotificationChannel(CH_MSG, "Messages", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel msg = new NotificationChannel(CH_MSG, "Calculator Alerts", NotificationManager.IMPORTANCE_HIGH);
+            msg.setShowBadge(false);
             msg.enableVibration(true);
             nm.createNotificationChannel(msg);
         }

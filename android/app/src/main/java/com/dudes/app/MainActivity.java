@@ -83,6 +83,32 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra("from_notif", false)) {
+            lockToCalculator(true);
+        }
+    }
+
+    private void lockToCalculator(boolean resetToHome) {
+        currentExpr = "";
+        justEvaluated = false;
+        exprView.setText("");
+        resultView.setText("0");
+        if (resetToHome && webLoaded) {
+            webView.evaluateJavascript(
+                "(function(){try{if(typeof closeStatusViewer==='function')closeStatusViewer();if(typeof closeModal==='function'){closeModal('statusModal');closeModal('settingsModal');}if(typeof exitChat==='function'&&document.getElementById('chatScreen')&&document.getElementById('chatScreen').classList.contains('active'))exitChat();}catch(e){}})();",
+                null
+            );
+        }
+        webView.setVisibility(View.GONE);
+        calculatorLayout.setVisibility(View.VISIBLE);
+        getWindow().setStatusBarColor(Color.parseColor("#F5F6F8"));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         isForeground = true;
@@ -420,14 +446,28 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onBackPressed() {
         if (webView.getVisibility() == View.VISIBLE) {
-            if (webView.canGoBack()) {
-                webView.goBack();
-            } else {
-                webView.setVisibility(View.GONE);
-                calculatorLayout.setVisibility(View.VISIBLE);
-                getWindow().setStatusBarColor(Color.parseColor("#F5F6F8"));
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-            }
+            webView.evaluateJavascript(
+                "(function(){try{" +
+                "var sv=document.getElementById('statusViewer');" +
+                "if(sv&&sv.classList.contains('active')){if(typeof closeStatusViewer==='function')closeStatusViewer();return true;}" +
+                "var sm=document.getElementById('statusModal');" +
+                "if(sm&&sm.classList.contains('active')){if(typeof closeModal==='function')closeModal('statusModal');return true;}" +
+                "var setm=document.getElementById('settingsModal');" +
+                "if(setm&&setm.classList.contains('active')){if(typeof closeModal==='function')closeModal('settingsModal');return true;}" +
+                "var cs=document.getElementById('chatScreen');" +
+                "if(cs&&cs.classList.contains('active')){if(typeof exitChat==='function')exitChat();return true;}" +
+                "}catch(e){}return false;})();",
+                value -> {
+                    if ("true".equals(value)) {
+                        return;
+                    }
+                    if (webView.canGoBack()) {
+                        webView.goBack();
+                    } else {
+                        lockToCalculator(false);
+                    }
+                }
+            );
         } else {
             super.onBackPressed();
         }
