@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Dude's</title>
+  <meta name="theme-color" content="#0b141a" />
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b141a;
+      --bg2: #111b21;
+      --bg3: #202c33;
+      --accent: #00a884;
+      --accent2: #005c4b;
+      --text: #e9edef;
+      --muted: #8696a0;
+      --danger: #f15c6d;
+      --border: #222e35;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      height: 100%; width: 100%; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden; user-select: none;
+    }
+    .screen { display: none; height: 100%; width: 100%; flex-direction: column; }
+    .screen.active { display: flex; }
+
+    /* Login */
+    #loginScreen { justify-content: center; align-items: center; padding: 24px; background: var(--bg); }
+    .login-card {
+      width: 100%; max-width: 360px; background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 18px; padding: 28px 22px; text-align: center;
+    }
+    .logo-circle {
+      width: 64px; height: 64px; border-radius: 50%; background: var(--accent2); color: var(--accent);
+      display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 800;
+      margin: 0 auto 14px;
+    }
+    .login-card h1 { font-size: 24px; margin-bottom: 6px; }
+    .login-card p { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+    .field { margin-bottom: 14px; text-align: left; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .field input {
+      width: 100%; padding: 13px 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg3); color: var(--text); font-size: 16px; outline: none;
+    }
+    .field input:focus { border-color: var(--accent); }
+    .btn {
+      width: 100%; padding: 13px; border-radius: 10px; border: none; background: var(--accent);
+      color: #0b141a; font-size: 16px; font-weight: 700; cursor: pointer;
+    }
+    .btn:active { opacity: 0.85; }
+    .btn-sec { background: var(--bg3); color: var(--text); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .err { color: var(--danger); font-size: 13px; margin-top: 10px; min-height: 18px; }
+
+    /* Top bar */
+    .topbar {
+      background: var(--bg3); padding: 14px 16px; display: flex; align-items: center;
+      justify-content: space-between; border-bottom: 1px solid var(--border);
+    }
+    .topbar-left { display: flex; align-items: center; gap: 10px; }
+    .topbar h2 { font-size: 20px; font-weight: 700; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+    .dot.on { background: #25d366; box-shadow: 0 0 6px #25d366; }
+    .icon-btn {
+      background: none; border: none; color: var(--text); font-size: 20px; padding: 6px 8px;
+      cursor: pointer; border-radius: 50%;
+    }
+    .icon-btn:active { background: rgba(255,255,255,0.08); }
+
+    /* Tabs */
+    .tabs { display: flex; background: var(--bg3); border-bottom: 1px solid var(--border); }
+    .tab {
+      flex: 1; text-align: center; padding: 12px 0; font-size: 14px; font-weight: 600;
+      color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer;
+    }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    /* Content list */
+    .list { flex: 1; overflow-y: auto; background: var(--bg); }
+    .row {
+      display: flex; align-items: center; padding: 13px 16px; gap: 14px;
+      border-bottom: 1px solid var(--border); cursor: pointer;
+    }
+    .row:active { background: var(--bg2); }
+    .avatar {
+      width: 48px; height: 48px; border-radius: 50%; background: var(--bg3); color: var(--accent);
+      display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 700;
+      flex-shrink: 0; position: relative;
+    }
+    .avatar .status-ring {
+      position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--accent);
+    }
+    .row-mid { flex: 1; min-width: 0; }
+    .row-name { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .row-sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .row-actions { display: flex; gap: 4px; }
+    .badge {
+      background: var(--accent); color: #0b141a; font-size: 11px; font-weight: 700;
+      padding: 2px 7px; border-radius: 99px;
+    }
+
+    /* Chat screen */
+    .vanish-banner {
+      background: #182229; color: var(--muted); font-size: 11px; text-align: center;
+      padding: 5px 10px; border-bottom: 1px solid var(--border);
+    }
+    .messages {
+      flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+      background: #0b141a;
+    }
+    .msg {
+      max-width: 78%; padding: 9px 12px; border-radius: 12px; font-size: 15px; line-height: 1.35;
+      word-wrap: break-word; position: relative; user-select: text;
+    }
+    .msg.me { align-self: flex-end; background: var(--accent2); border-top-right-radius: 3px; }
+    .msg.them { align-self: flex-start; background: var(--bg3); border-top-left-radius: 3px; }
+    .msg img { max-width: 100%; border-radius: 8px; margin-bottom: 4px; display: block; }
+    .msg-time { font-size: 10px; color: rgba(233,237,239,0.65); text-align: right; margin-top: 3px; }
+    .composer {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg2);
+      border-top: 1px solid var(--border);
+    }
+    .composer input[type="text"] {
+      flex: 1; padding: 11px 14px; border-radius: 22px; border: none;
+      background: var(--bg3); color: var(--text); font-size: 15px; outline: none;
+    }
+    .send-btn {
+      width: 42px; height: 42px; border-radius: 50%; border: none; background: var(--accent);
+      color: #0b141a; font-size: 18px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    }
+
+    /* Status & Modals */
+    .fab {
+      position: fixed; right: 18px; bottom: 22px; width: 56px; height: 56px; border-radius: 50%;
+      background: var(--accent); color: #0b141a; border: none; font-size: 26px; font-weight: 700;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45); cursor: pointer; z-index: 5;
+    }
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.82); z-index: 50;
+      align-items: center; justify-content: center; padding: 18px;
+    }
+    .modal.active { display: flex; }
+    .modal-box {
+      width: 100%; max-width: 380px; background: var(--bg2); border-radius: 16px;
+      border: 1px solid var(--border); padding: 20px; max-height: 88vh; overflow-y: auto;
+    }
+    .modal-box h3 { font-size: 18px; margin-bottom: 14px; }
+    .member-item {
+      display: flex; align-items: center; justify-content: space-between; padding: 10px 0;
+      border-bottom: 1px solid var(--border); font-size: 14px;
+    }
+
+    /* Call Screen */
+    #callScreen {
+      position: fixed; inset: 0; background: #0a1014; z-index: 100; display: none;
+      flex-direction: column; justify-content: space-between; align-items: center; padding: 36px 20px;
+    }
+    #callScreen.active { display: flex; }
+    .video-wrap {
+      position: absolute; inset: 0; background: #000; z-index: 1; display: none;
+    }
+    .video-wrap.active { display: block; }
+    #remoteVideo { width: 100%; height: 100%; object-fit: cover; }
+    #localVideo {
+      position: absolute; right: 14px; top: 18px; width: 105px; height: 150px;
+      object-fit: cover; border-radius: 12px; border: 2px solid rgba(255,255,255,0.3); z-index: 2;
+    }
+    .call-info { position: relative; z-index: 3; text-align: center; margin-top: 24px; }
+    .call-info h2 { font-size: 26px; margin-bottom: 6px; text-shadow: 0 2px 8px rgba(0,0,0,0.7); }
+    .call-info p { font-size: 15px; color: #cbd5e1; text-shadow: 0 2px 8px rgba(0,0,0,0.7); }
+    .call-controls {
+      position: relative; z-index: 3; display: flex; gap: 18px; align-items: center; margin-bottom: 16px;
+    }
+    .cbtn {
+      width: 58px; height: 58px; border-radius: 50%; border: none; font-size: 22px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; color: #fff; background: rgba(255,255,255,0.16);
+    }
+    .cbtn.end { background: var(--danger); }
+    .cbtn.accept { background: #25d366; color: #0b141a; }
+    .cbtn.muted { background: #fff; color: #0b141a; }
+
+    /* Status Viewer */
+    #statusViewer {
+      position: fixed; inset: 0; background: #000; z-index: 90; display: none;
+      flex-direction: column; justify-content: space-between; padding: 18px;
+    }
+    #statusViewer.active { display: flex; }
+    .sv-body { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; }
+    .sv-body img { max-width: 100%; max-height: 75vh; border-radius: 10px; }
+    .sv-text { font-size: 24px; font-weight: 600; line-height: 1.4; }
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN -->
+  <div id="loginScreen" class="screen active">
+    <div class="login-card">
+      <div class="logo-circle">D</div>
+      <h1>Dude's</h1>
+      <p>Private P2P Messenger</p>
+      <div class="field">
+        <label>Mobile Number (10 digit)</label>
+        <input id="loginPhone" type="tel" maxlength="10" placeholder="e.g. 8200881919" />
+      </div>
+      <div class="field">
+        <label>4 Digit PIN</label>
+        <input id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" />
+      </div>
+      <button class="btn" onclick="doLogin()">Login</button>
+      <div id="loginErr" class="err"></div>
+    </div>
+  </div>
+
+  <!-- MAIN HOME -->
+  <div id="homeScreen" class="screen">
+    <div class="topbar">
+      <div class="topbar-left">
+        <span id="connDot" class="dot"></span>
+        <h2>Dude's</h2>
+      </div>
+      <div>
+        <button class="icon-btn" title="Settings" onclick="openSettings()">⚙️</button>
+      </div>
+    </div>
+    <div class="tabs">
+      <div class="tab active" data-tab="chats" onclick="switchTab('chats')">Chats</div>
+      <div class="tab" data-tab="status" onclick="switchTab('status')">Status</div>
+      <div class="tab" data-tab="calls" onclick="switchTab('calls')">Calls</div>
+    </div>
+    <div id="tabChats" class="list"></div>
+    <div id="tabStatus" class="list" style="display:none;"></div>
+    <div id="tabCalls" class="list" style="display:none;"></div>
+    <button id="statusFab" class="fab" style="display:none;" onclick="openStatusModal()">+</button>
+  </div>
+
+  <!-- CHAT SCREEN -->
+  <div id="chatScreen" class="screen">
+    <div class="topbar">
+      <div class="topbar-left">
+        <button class="icon-btn" onclick="exitChat()">←</button>
+        <div>
+          <div id="chatName" style="font-size:17px;font-weight:700;"></div>
+          <div id="chatStatus" style="font-size:12px;color:var(--muted);"></div>
+        </div>
+      </div>
+      <div class="row-actions">
+        <button class="icon-btn" onclick="startCall(currentChatPhone, false)">📞</button>
+        <button class="icon-btn" onclick="startCall(currentChatPhone, true)">📹</button>
+      </div>
+    </div>
+    <div class="vanish-banner">🔒 Vanish mode on: chat se bahar nikalte hi history delete ho jayegi</div>
+    <div id="chatMessages" class="messages"></div>
+    <div class="composer">
+      <input id="photoInput" type="file" accept="image/*" style="display:none;" onchange="sendPhoto(event)" />
+      <button class="icon-btn" onclick="document.getElementById('photoInput').click()">📷</button>
+      <input id="msgInput" type="text" placeholder="Message" onkeydown="if(event.key==='Enter')sendText()" />
+      <button class="send-btn" onclick="sendText()">➤</button>
+    </div>
+  </div>
+
+  <!-- SETTINGS / ADMIN MODAL -->
+  <div id="settingsModal" class="modal">
+    <div class="modal-box">
+      <h3>Settings</h3>
+      <p id="meLabel" style="font-size:13px;color:var(--muted);margin-bottom:14px;"></p>
+      <div class="field">
+        <label>Change My PIN (4 digits)</label>
+        <div style="display:flex;gap:8px;">
+          <input id="newMyPin" type="password" inputmode="numeric" maxlength="4" placeholder="New PIN" />
+          <button class="btn" style="width:auto;padding:0 16px;" onclick="changeMyPin()">Save</button>
+        </div>
+      </div>
+      <div id="adminSection" style="display:none;margin-top:16px;border-top:1px solid var(--border);padding-top:14px;">
+        <h3 style="font-size:15px;margin-bottom:10px;">Allowed Members (Admin)</h3>
+        <div id="membersList"></div>
+        <div style="margin-top:12px;">
+          <div class="field"><label>Name</label><input id="addName" type="text" placeholder="e.g. Rahul" /></div>
+          <div class="field"><label>10 Digit Mobile</label><input id="addPhone" type="tel" maxlength="10" placeholder="9876543210" /></div>
+          <div class="field"><label>4 Digit PIN</label><input id="addPin" type="text" inputmode="numeric" maxlength="4" placeholder="1122" /></div>
+          <button class="btn" onclick="addMember()">+ Add Member</button>
+          <button class="btn btn-sec" style="margin-top:8px;" onclick="copyInviteLink()">Copy Invite Link</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:16px;">
+        <button class="btn btn-danger" onclick="logout()">Logout</button>
+        <button class="btn btn-sec" onclick="closeModal('settingsModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD STATUS MODAL -->
+  <div id="statusModal" class="modal">
+    <div class="modal-box">
+      <h3>Post 24h Status</h3>
+      <div class="field">
+        <label>Text Status</label>
+        <input id="statusText" type="text" placeholder="Kya chal raha hai?" />
+      </div>
+      <div class="field">
+        <label>Ya Photo Chuno (optional)</label>
+        <input id="statusFile" type="file" accept="image/*" />
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" onclick="postStatus()">Post</button>
+        <button class="btn btn-sec" onclick="closeModal('statusModal')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STATUS VIEWER -->
+  <div id="statusViewer">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div>
+        <div id="svName" style="font-weight:700;font-size:16px;"></div>
+        <div id="svTime" style="font-size:12px;color:var(--muted);"></div>
+      </div>
+      <button class="icon-btn" onclick="closeStatusViewer()">✕</button>
+    </div>
+    <div id="svBody" class="sv-body"></div>
+    <div></div>
+  </div>
+
+  <!-- CALL SCREEN -->
+  <div id="callScreen">
+    <div id="videoWrap" class="video-wrap">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <video id="localVideo" autoplay playsinline muted></video>
+    </div>
+    <div class="call-info">
+      <h2 id="callPeerName">Calling...</h2>
+      <p id="callStateText">Connecting...</p>
+    </div>
+    <div id="callControls" class="call-controls"></div>
+  </div>
+
+<script>
+// ======== CONFIG & CRYPTO ========
+const GROUP_ID = "8f3a9c2b1e4d9a17";
+const SECRET_KEY_RAW = "DudesPrivateP2PKey_8f3a9c2b1e4d9a17";
+const ADMIN_PHONE = "8200881919";
+const DEFAULT_MEMBERS = {
+  "8200881919": { name: "Sanjay", pin: "1234", admin: true }
+};
+
+let members = JSON.parse(localStorage.getItem("dudes_members") || "null") || { ...DEFAULT_MEMBERS };
+let me = JSON.parse(localStorage.getItem("dudes_me") || "null");
+let mqttClient = null;
+let peer = null;
+let peerReady = false;
+
+// RAM-only state (NEVER persisted for chat history)
+let onlineMap = {};
+let ramChats = {};      // { phone: [ { from, text, img, ts } ] }
+let unreadMap = {};     // { phone: count }
+let statusMap = {};     // { phone: { name, text, img, ts } }
+let callLogs = [];      // RAM-only call history
+let currentChatPhone = null;
+
+// Call state
+let activeCall = null;
+let localStream = null;
+let isMuted = false;
+let ringTimer = null;
+let audioCtx = null;
+
+// Check invite param in URL
+(function checkInvite() {
+  try {
+    const p = new URLSearchParams(location.search).get("invite");
+    if (p) {
+      const decoded = JSON.parse(atob(p));
+      if (decoded && typeof decoded === "object") {
+        members = { ...members, ...decoded };
+        localStorage.setItem("dudes_members", JSON.stringify(members));
+        history.replaceState({}, "", location.pathname);
+      }
+    }
+  } catch (e) {}
+})();
+
+async function getAesKey() {
+  const enc = new TextEncoder().encode(SECRET_KEY_RAW);
+  const hash = await crypto.subtle.digest("SHA-256", enc);
+  return crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function encryptObj(obj) {
+  const key = await getAesKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(JSON.stringify(obj));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
+  const buf = new Uint8Array(iv.length + ct.byteLength);
+  buf.set(iv, 0);
+  buf.set(new Uint8Array(ct), iv.length);
+  let bin = "";
+  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+  return btoa(bin);
+}
+
+async function decryptObj(b64) {
+  const bin = atob(b64);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  const iv = buf.slice(0, 12);
+  const ct = buf.slice(12);
+  const key = await getAesKey();
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+function cleanPhone(p) {
+  return String(p || "").replace(/\D/g, "").slice(-10);
+}
+
+// ======== AUTH ========
+function showScreen(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+}
+
+function doLogin() {
+  const phone = cleanPhone(document.getElementById("loginPhone").value);
+  const pin = document.getElementById("loginPin").value.trim();
+  const err = document.getElementById("loginErr");
+  if (phone.length !== 10 || pin.length !== 4) {
+    err.textContent = "10 digit number aur 4 digit PIN daalo";
+    return;
+  }
+  const m = members[phone];
+  if (!m) {
+    err.textContent = "Ye number allowed list me nahi hai";
+    return;
+  }
+  if (m.pin !== pin) {
+    err.textContent = "Galat PIN";
+    return;
+  }
+  err.textContent = "";
+  me = { phone, name: m.name, admin: !!m.admin || phone === ADMIN_PHONE };
+  localStorage.setItem("dudes_me", JSON.stringify(me));
+  initApp();
+}
+
+function logout() {
+  wipeAllChats();
+  localStorage.removeItem("dudes_me");
+  me = null;
+  if (mqttClient) try { mqttClient.end(true); } catch (e) {}
+  if (peer) try { peer.destroy(); } catch (e) {}
+  closeModal("settingsModal");
+  showScreen("loginScreen");
+}
+
+// ======== INIT & NETWORK ========
+function initApp() {
+  showScreen("homeScreen");
+  renderChatsList();
+  renderStatusList();
+  renderCallsList();
+  connectMQTT();
+  connectPeer();
+}
+
+function connectMQTT() {
+  const prefix = `dudes/v1/${GROUP_ID}`;
+  const clientId = `d_${me.phone}_${Math.random().toString(16).slice(2, 8)}`;
+  mqttClient = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+    clientId,
+    clean: true,
+    reconnectPeriod: 3000,
+    will: {
+      topic: `${prefix}/presence/${me.phone}`,
+      payload: JSON.stringify({ online: false, ts: Date.now() }),
+      qos: 0,
+      retain: true
+    }
+  });
+
+  mqttClient.on("connect", () => {
+    document.getElementById("connDot").classList.add("on");
+    mqttClient.subscribe(`${prefix}/presence/+`);
+    mqttClient.subscribe(`${prefix}/msg/${me.phone}`);
+    mqttClient.subscribe(`${prefix}/status/+`);
+    mqttClient.subscribe(`${prefix}/allowlist`);
+    mqttClient.publish(`${prefix}/presence/${me.phone}`, JSON.stringify({ online: true, ts: Date.now() }), { retain: true });
+    if (me.admin) publishAllowlist();
+  });
+
+  mqttClient.on("close", () => {
+    document.getElementById("connDot").classList.remove("on");
+  });
+
+  mqttClient.on("message", async (topic, payload) => {
+    const raw = payload.toString();
+    if (topic.startsWith(`${prefix}/presence/`)) {
+      const ph = topic.split("/").pop();
+      try {
+        const d = JSON.parse(raw);
+        onlineMap[ph] = !!d.online;
+        renderChatsList();
+        if (currentChatPhone === ph) updateChatHeader();
+      } catch (e) {}
+      return;
+    }
+
+    try {
+      const data = await decryptObj(raw);
+      if (topic === `${prefix}/allowlist`) {
+        if (data && data.members) {
+          members = data.members;
+          localStorage.setItem("dudes_members", JSON.stringify(members));
+          if (me && !members[me.phone]) { logout(); return; }
+          renderChatsList();
+        }
+      } else if (topic === `${prefix}/msg/${me.phone}`) {
+        handleIncomingMessage(data);
+      } else if (topic.startsWith(`${prefix}/status/`)) {
+        const ph = topic.split("/").pop();
+        if (data && data.ts && Date.now() - data.ts < 86400000) {
+          statusMap[ph] = data;
+          renderStatusList();
+        }
+      }
+    } catch (e) {}
+  });
+}
+
+async function publishAllowlist() {
+  if (!mqttClient || !mqttClient.connected) return;
+  const enc = await encryptObj({ members, ts: Date.now() });
+  mqttClient.publish(`dudes/v1/${GROUP_ID}/allowlist`, enc, { retain: true });
+}
+
+function connectPeer() {
+  const peerId = `dudes_${GROUP_ID}_${me.phone}`;
+  peer = new Peer(peerId, {
+    config: {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ]
+    }
+  });
+  peer.on("open", () => { peerReady = true; });
+  peer.on("call", (call) => {
+    const callerPhone = cleanPhone(call.peer);
+    if (!members[callerPhone]) { call.close(); return; }
+    if (activeCall) { call.close(); return; }
+    const isVideo = !!(call.metadata && call.metadata.video);
+    showIncomingCall(call, callerPhone, isVideo);
+  });
+  peer.on("error", () => {});
+}
+
+// ======== CHATS & VANISH MODE ========
+function switchTab(tab) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
+  document.getElementById("tabChats").style.display = tab === "chats" ? "block" : "none";
+  document.getElementById("tabStatus").style.display = tab === "status" ? "block" : "none";
+  document.getElementById("tabCalls").style.display = tab === "calls" ? "block" : "none";
+  document.getElementById("statusFab").style.display = tab === "status" ? "block" : "none";
+}
+
+function renderChatsList() {
+  const el = document.getElementById("tabChats");
+  const others = Object.keys(members).filter(ph => ph !== me.phone);
+  if (!others.length) {
+    el.innerHTML = `<div style="padding:36px 20px;text-align:center;color:var(--muted);">
+      Abhi koi aur member add nahi hai.<br><br>Upar ⚙️ Settings me jaake 2 ya 3 numbers add karo.
+    </div>`;
+    return;
+  }
+  el.innerHTML = others.map(ph => {
+    const m = members[ph];
+    const on = !!onlineMap[ph];
+    const unread = unreadMap[ph] || 0;
+    return `<div class="row" onclick="openChat('${ph}')">
+      <div class="avatar">${m.name[0].toUpperCase()}</div>
+      <div class="row-mid">
+        <div class="row-name">${esc(m.name)} <span class="dot ${on ? 'on' : ''}"></span></div>
+        <div class="row-sub">${on ? 'Online' : 'Offline'} • ${ph}</div>
+      </div>
+      ${unread ? `<span class="badge">${unread}</span>` : ''}
+      <div class="row-actions" onclick="event.stopPropagation()">
+        <button class="icon-btn" onclick="startCall('${ph}', false)">📞</button>
+        <button class="icon-btn" onclick="startCall('${ph}', true)">📹</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function openChat(phone) {
+  currentChatPhone = phone;
+  unreadMap[phone] = 0;
+  renderChatsList();
+  updateChatHeader();
+  renderChatMessages();
+  showScreen("chatScreen");
+  setTimeout(() => document.getElementById("msgInput").focus(), 100);
+}
+
+function updateChatHeader() {
+  if (!currentChatPhone || !members[currentChatPhone]) return;
+  document.getElementById("chatName").textContent = members[currentChatPhone].name;
+  document.getElementById("chatStatus").textContent = onlineMap[currentChatPhone] ? "Online" : "Offline (P2P)";
+}
+
+function exitChat() {
+  if (currentChatPhone) {
+    delete ramChats[currentChatPhone]; // VANISH ON EXIT
+    currentChatPhone = null;
+  }
+  document.getElementById("chatMessages").innerHTML = "";
+  showScreen("homeScreen");
+}
+
+function wipeAllChats() {
+  ramChats = {};
+  unreadMap = {};
+  if (currentChatPhone) {
+    document.getElementById("chatMessages").innerHTML = "";
+  }
+}
+
+// Wipe chat automatically if app goes to background or closes
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && currentChatPhone) {
+    exitChat();
+  }
+});
+window.addEventListener("pagehide", wipeAllChats);
+
+function handleIncomingMessage(data) {
+  if (!data || !data.from || !members[data.from]) return;
+  if (!ramChats[data.from]) ramChats[data.from] = [];
+  ramChats[data.from].push({ from: data.from, text: data.text || "", img: data.img || "", ts: data.ts || Date.now() });
+  if (currentChatPhone === data.from) {
+    renderChatMessages();
+  } else {
+    unreadMap[data.from] = (unreadMap[data.from] || 0) + 1;
+    renderChatsList();
+    beep(680, 0.08);
+  }
+}
+
+async function sendText() {
+  const inp = document.getElementById("msgInput");
+  const text = inp.value.trim();
+  if (!text || !currentChatPhone) return;
+  inp.value = "";
+  await sendMessagePayload({ from: me.phone, text, ts: Date.now() });
+}
+
+function compressImage(file, maxDim, cb) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      cb(c.toDataURL("image/jpeg", 0.65));
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function sendPhoto(ev) {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file || !currentChatPhone) return;
+  compressImage(file, 720, async (dataUrl) => {
+    await sendMessagePayload({ from: me.phone, img: dataUrl, ts: Date.now() });
+  });
+}
+
+async function sendMessagePayload(msg) {
+  if (!ramChats[currentChatPhone]) ramChats[currentChatPhone] = [];
+  ramChats[currentChatPhone].push(msg);
+  renderChatMessages();
+  if (mqttClient && mqttClient.connected) {
+    const enc = await encryptObj(msg);
+    mqttClient.publish(`dudes/v1/${GROUP_ID}/msg/${currentChatPhone}`, enc);
+  }
+}
+
+function renderChatMessages() {
+  const box = document.getElementById("chatMessages");
+  const list = ramChats[currentChatPhone] || [];
+  box.innerHTML = list.map(m => {
+    const isMe = m.from === me.phone;
+    const t = new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `<div class="msg ${isMe ? 'me' : 'them'}">
+      ${m.img ? `<img src="${m.img}" />` : ''}
+      ${m.text ? `<div>${esc(m.text)}</div>` : ''}
+      <div class="msg-time">${t}</div>
+    </div>`;
+  }).join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+// ======== 24H STATUS ========
+function openStatusModal() {
+  document.getElementById("statusText").value = "";
+  document.getElementById("statusFile").value = "";
+  document.getElementById("statusModal").classList.add("active");
+}
+
+async function postStatus() {
+  const text = document.getElementById("statusText").value.trim();
+  const file = document.getElementById("statusFile").files[0];
+  if (!text && !file) return;
+  const finish = async (img) => {
+    const st = { name: me.name, text, img: img || "", ts: Date.now() };
+    statusMap[me.phone] = st;
+    renderStatusList();
+    closeModal("statusModal");
+    if (mqttClient && mqttClient.connected) {
+      const enc = await encryptObj(st);
+      mqttClient.publish(`dudes/v1/${GROUP_ID}/status/${me.phone}`, enc, { retain: true });
+    }
+  };
+  if (file) compressImage(file, 720, finish);
+  else finish("");
+}
+
+function renderStatusList() {
+  const el = document.getElementById("tabStatus");
+  const now = Date.now();
+  const valid = Object.entries(statusMap).filter(([_, s]) => now - s.ts < 86400000);
+  if (!valid.length) {
+    el.innerHTML = `<div style="padding:36px 20px;text-align:center;color:var(--muted);">
+      Koi recent status nahi hai.<br>Neeche + button dabake apna status daalo.
+    </div>`;
+    return;
+  }
+  el.innerHTML = valid.map(([ph, s]) => {
+    const t = new Date(s.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `<div class="row" onclick="viewStatus('${ph}')">
+      <div class="avatar"><div class="status-ring"></div>${s.name[0].toUpperCase()}</div>
+      <div class="row-mid">
+        <div class="row-name">${esc(s.name)}</div>
+        <div class="row-sub">${t} • ${s.img ? '📷 Photo' : esc(s.text)}</div>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function viewStatus(ph) {
+  const s = statusMap[ph];
+  if (!s) return;
+  document.getElementById("svName").textContent = s.name;
+  document.getElementById("svTime").textContent = new Date(s.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  document.getElementById("svBody").innerHTML =
+    (s.img ? `<img src="${s.img}" />` : '') +
+    (s.text ? `<div class="sv-text">${esc(s.text)}</div>` : '');
+  document.getElementById("statusViewer").classList.add("active");
+}
+function closeStatusViewer() {
+  document.getElementById("statusViewer").classList.remove("active");
+}
+
+// ======== VOICE & VIDEO CALLING (WebRTC) ========
+async function startCall(phone, video) {
+  if (!peerReady) { alert("Network connect ho raha hai, 2 second ruko"); return; }
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: !!video });
+  } catch (e) {
+    alert("Mic/Camera permission chahiye call ke liye");
+    return;
+  }
+  const targetPeerId = `dudes_${GROUP_ID}_${phone}`;
+  const call = peer.call(targetPeerId, localStream, { metadata: { video: !!video } });
+  activeCall = call;
+  callLogs.unshift({ name: members[phone]?.name || phone, phone, video, dir: "Outgoing", ts: Date.now() });
+  renderCallsList();
+  openCallUI(members[phone]?.name || phone, video ? "Video Calling..." : "Voice Calling...", video, false);
+  setupCallHandlers(call);
+}
+
+function showIncomingCall(call, callerPhone, video) {
+  activeCall = call;
+  const name = members[callerPhone]?.name || callerPhone;
+  callLogs.unshift({ name, phone: callerPhone, video, dir: "Incoming", ts: Date.now() });
+  renderCallsList();
+  openCallUI(name, video ? "Incoming Video Call..." : "Incoming Voice Call...", video, true);
+  startRingtone();
+  window._pendingIncomingCall = { call, video };
+}
+
+async function acceptIncomingCall() {
+  stopRingtone();
+  const pending = window._pendingIncomingCall;
+  if (!pending) return;
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: !!pending.video });
+  } catch (e) {
+    alert("Mic/Camera permission chahiye");
+    endCall();
+    return;
+  }
+  if (pending.video) {
+    document.getElementById("localVideo").srcObject = localStream;
+    document.getElementById("videoWrap").classList.add("active");
+  }
+  pending.call.answer(localStream);
+  document.getElementById("callStateText").textContent = "Connected";
+  renderActiveCallControls();
+  setupCallHandlers(pending.call);
+}
+
+function setupCallHandlers(call) {
+  call.on("stream", (remoteStream) => {
+    stopRingtone();
+    document.getElementById("callStateText").textContent = "Connected";
+    const rv = document.getElementById("remoteVideo");
+    rv.srcObject = remoteStream;
+    rv.play().catch(() => {});
+  });
+  call.on("close", endCall);
+  call.on("error", endCall);
+}
+
+function openCallUI(name, statusText, video, incoming) {
+  document.getElementById("callPeerName").textContent = name;
+  document.getElementById("callStateText").textContent = statusText;
+  if (video && localStream) {
+    document.getElementById("localVideo").srcObject = localStream;
+    document.getElementById("videoWrap").classList.add("active");
+  } else {
+    document.getElementById("videoWrap").classList.remove("active");
+  }
+  if (incoming) {
+    document.getElementById("callControls").innerHTML = `
+      <button class="cbtn end" onclick="endCall()">✕</button>
+      <button class="cbtn accept" onclick="acceptIncomingCall()">📞</button>
+    `;
+  } else {
+    renderActiveCallControls();
+  }
+  document.getElementById("callScreen").classList.add("active");
+}
+
+function renderActiveCallControls() {
+  document.getElementById("callControls").innerHTML = `
+    <button id="muteBtn" class="cbtn" onclick="toggleMute()">🔇</button>
+    <button class="cbtn end" onclick="endCall()">✕</button>
+  `;
+}
+
+function toggleMute() {
+  if (!localStream) return;
+  isMuted = !isMuted;
+  localStream.getAudioTracks().forEach(t => t.enabled = !isMuted);
+  document.getElementById("muteBtn").classList.toggle("muted", isMuted);
+}
+
+function endCall() {
+  stopRingtone();
+  window._pendingIncomingCall = null;
+  if (activeCall) try { activeCall.close(); } catch (e) {}
+  activeCall = null;
+  if (localStream) {
+    localStream.getTracks().forEach(t => t.stop());
+    localStream = null;
+  }
+  isMuted = false;
+  document.getElementById("remoteVideo").srcObject = null;
+  document.getElementById("localVideo").srcObject = null;
+  document.getElementById("videoWrap").classList.remove("active");
+  document.getElementById("callScreen").classList.remove("active");
+}
+
+function renderCallsList() {
+  const el = document.getElementById("tabCalls");
+  if (!callLogs.length) {
+    el.innerHTML = `<div style="padding:36px 20px;text-align:center;color:var(--muted);">Abhi koi call nahi hui hai.</div>`;
+    return;
+  }
+  el.innerHTML = callLogs.map(c => {
+    const t = new Date(c.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `<div class="row" onclick="startCall('${c.phone}', ${c.video})">
+      <div class="avatar">${c.name[0].toUpperCase()}</div>
+      <div class="row-mid">
+        <div class="row-name">${esc(c.name)}</div>
+        <div class="row-sub">${c.dir} ${c.video ? 'Video' : 'Voice'} • ${t}</div>
+      </div>
+      <button class="icon-btn">${c.video ? '📹' : '📞'}</button>
+    </div>`;
+  }).join("");
+}
+
+// ======== SETTINGS & ADMIN ========
+function openSettings() {
+  document.getElementById("meLabel").textContent = `Logged in: ${me.name} (${me.phone})`;
+  document.getElementById("adminSection").style.display = me.admin ? "block" : "none";
+  if (me.admin) renderMembersAdmin();
+  document.getElementById("settingsModal").classList.add("active");
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove("active"); }
+
+function changeMyPin() {
+  const p = document.getElementById("newMyPin").value.trim();
+  if (!/^\d{4}$/.test(p)) { alert("4 digit number PIN daalo"); return; }
+  members[me.phone].pin = p;
+  localStorage.setItem("dudes_members", JSON.stringify(members));
+  if (me.admin) publishAllowlist();
+  document.getElementById("newMyPin").value = "";
+  alert("PIN update ho gaya");
+}
+
+function renderMembersAdmin() {
+  const el = document.getElementById("membersList");
+  el.innerHTML = Object.entries(members).map(([ph, m]) => `
+    <div class="member-item">
+      <div><b>${esc(m.name)}</b> (${ph}) • PIN: ${m.pin}</div>
+      ${ph !== me.phone ? `<button class="icon-btn" style="color:var(--danger)" onclick="removeMember('${ph}')">🗑</button>` : ''}
+    </div>
+  `).join("");
+}
+
+function addMember() {
+  const name = document.getElementById("addName").value.trim();
+  const phone = cleanPhone(document.getElementById("addPhone").value);
+  const pin = document.getElementById("addPin").value.trim();
+  if (!name || phone.length !== 10 || !/^\d{4}$/.test(pin)) {
+    alert("Sahi Name, 10 digit number aur 4 digit PIN daalo");
+    return;
+  }
+  members[phone] = { name, pin, admin: false };
+  localStorage.setItem("dudes_members", JSON.stringify(members));
+  publishAllowlist();
+  document.getElementById("addName").value = "";
+  document.getElementById("addPhone").value = "";
+  document.getElementById("addPin").value = "";
+  renderMembersAdmin();
+  renderChatsList();
+}
+
+function removeMember(ph) {
+  delete members[ph];
+  localStorage.setItem("dudes_members", JSON.stringify(members));
+  publishAllowlist();
+  renderMembersAdmin();
+  renderChatsList();
+}
+
+function copyInviteLink() {
+  const url = `${location.origin}${location.pathname}?invite=${btoa(JSON.stringify(members))}`;
+  navigator.clipboard?.writeText(url).then(() => alert("Invite link copy ho gaya")).catch(() => prompt("Copy link:", url));
+}
+
+// ======== AUDIO & UTILS ========
+function beep(freq, dur) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.frequency.value = freq;
+    g.gain.value = 0.08;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+function startRingtone() {
+  stopRingtone();
+  beep(520, 0.25);
+  ringTimer = setInterval(() => beep(520, 0.25), 1400);
+}
+function stopRingtone() {
+  if (ringTimer) { clearInterval(ringTimer); ringTimer = null; }
+}
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+
+if (me && members[me.phone]) initApp();
+</script>
+</body>
+</html>
