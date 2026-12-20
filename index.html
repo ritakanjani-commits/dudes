@@ -383,6 +383,7 @@
   <div id="callScreen">
     <div id="videoWrap" class="video-wrap">
       <video id="remoteVideo" autoplay playsinline></video>
+      <audio id="remoteAudio" autoplay playsinline></audio>
       <video id="localVideo" autoplay playsinline muted></video>
     </div>
     <div class="call-info">
@@ -544,6 +545,11 @@ async function doLogin() {
 
 function logout() {
   wipeAllChats();
+  try {
+    if (window.AndroidBridge && window.AndroidBridge.clearUser) {
+      window.AndroidBridge.clearUser();
+    }
+  } catch (e) {}
   localStorage.removeItem("dudes_me");
   me = null;
   if (mqttClient) try { mqttClient.end(true); } catch (e) {}
@@ -562,12 +568,26 @@ function initApp() {
   connectPeer();
 }
 
+function syncAndroidBridge() {
+  try {
+    if (window.AndroidBridge && window.AndroidBridge.setUser && me && me.phone) {
+      window.AndroidBridge.setUser(me.phone, JSON.stringify(members));
+    }
+  } catch (e) {}
+}
+
 function connectMQTT() {
+  syncAndroidBridge();
   const prefix = `dudes/v1/${GROUP_ID}`;
-  const clientId = `d_${me.phone}_${Math.random().toString(16).slice(2, 8)}`;
+  let devId = localStorage.getItem("dudes_device_id");
+  if (!devId) {
+    devId = Math.random().toString(16).slice(2, 10);
+    localStorage.setItem("dudes_device_id", devId);
+  }
+  const clientId = `d_${me.phone}_${devId}`;
   mqttClient = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", {
     clientId,
-    clean: true,
+    clean: false,
     reconnectPeriod: 3000,
     will: {
       topic: `${prefix}/presence/${me.phone}`,
@@ -580,7 +600,7 @@ function connectMQTT() {
   mqttClient.on("connect", () => {
     document.getElementById("connDot").classList.add("on");
     mqttClient.subscribe(`${prefix}/presence/+`);
-    mqttClient.subscribe(`${prefix}/msg/${me.phone}`);
+    mqttClient.subscribe(`${prefix}/msg/${me.phone}`, { qos: 1 });
     mqttClient.subscribe(`${prefix}/status/#`);
     mqttClient.subscribe(`${prefix}/allowlist`);
     mqttClient.publish(`${prefix}/presence/${me.phone}`, JSON.stringify({ online: true, ts: Date.now() }), { retain: true });
@@ -610,6 +630,7 @@ function connectMQTT() {
         if (data && data.members) {
           members = data.members;
           localStorage.setItem("dudes_members", JSON.stringify(members));
+          syncAndroidBridge();
           if (me && !members[me.phone]) { logout(); return; }
           renderChatsList();
         }
@@ -666,6 +687,9 @@ function connectPeer() {
     if (activeCall) { call.close(); return; }
     const isVideo = !!(call.metadata && call.metadata.video);
     showIncomingCall(call, callerPhone, isVideo);
+  });
+  peer.on("disconnected", () => {
+    setTimeout(() => { try { if (peer && !peer.destroyed) peer.reconnect(); } catch (e) {} }, 2500);
   });
   peer.on("error", () => {});
 }
@@ -801,7 +825,7 @@ async function sendMessagePayload(msg) {
   renderChatMessages();
   if (mqttClient && mqttClient.connected) {
     const enc = await encryptObj(msg);
-    mqttClient.publish(`dudes/v1/${GROUP_ID}/msg/${currentChatPhone}`, enc);
+    mqttClient.publish(`dudes/v1/${GROUP_ID}/msg/${currentChatPhone}`, enc, { qos: 1 });
   }
 }
 
@@ -1079,9 +1103,13 @@ function setupCallHandlers(call) {
   call.on("stream", (remoteStream) => {
     stopRingtone();
     document.getElementById("callStateText").textContent = "Connected";
+    const isVid = document.getElementById("videoWrap").classList.contains("active");
     const rv = document.getElementById("remoteVideo");
     rv.srcObject = remoteStream;
+    rv.muted = !isVid;
     rv.play().catch(() => {});
+    const ra = document.getElementById("remoteAudio");
+    if (ra && !isVid) { ra.srcObject = remoteStream; ra.play().catch(() => {}); }
   });
   call.on("close", endCall);
   call.on("error", endCall);
