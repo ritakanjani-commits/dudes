@@ -434,7 +434,7 @@ function syncAllowlistFromMQTT(timeoutMs) {
     const timer = setTimeout(() => { try { c.end(true); } catch (e) {} finish(); }, timeoutMs || 3500);
     let c;
     try {
-      c = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+      c = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", {
         clientId: `d_pre_${Math.random().toString(16).slice(2, 8)}`,
         clean: true,
         reconnectPeriod: 0
@@ -511,7 +511,7 @@ function initApp() {
 function connectMQTT() {
   const prefix = `dudes/v1/${GROUP_ID}`;
   const clientId = `d_${me.phone}_${Math.random().toString(16).slice(2, 8)}`;
-  mqttClient = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+  mqttClient = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", {
     clientId,
     clean: true,
     reconnectPeriod: 3000,
@@ -1184,7 +1184,7 @@ function stopRingtone() {
   if (ringTimer) { clearInterval(ringTimer); ringTimer = null; }
 }
 function esc(s) {
-  return String(s).replace(/[&<>\"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
 
 if (me && members[me.phone]) initApp(); else syncAllowlistFromMQTT(3500);
