@@ -4,15 +4,18 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -43,6 +46,7 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout calculatorLayout;
     private WebView webView;
     private boolean webLoaded = false;
+    public static volatile boolean isForeground = false;
 
     private TextView exprView;
     private TextView resultView;
@@ -70,6 +74,24 @@ public class MainActivity extends AppCompatActivity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         setContentView(rootLayout);
+
+        SharedPreferences prefs = getSharedPreferences(DudesNotifyService.PREFS_NAME, MODE_PRIVATE);
+        String savedPhone = prefs.getString(DudesNotifyService.KEY_PHONE, null);
+        if (savedPhone != null && !savedPhone.isEmpty()) {
+            ContextCompat.startForegroundService(this, new Intent(this, DudesNotifyService.class));
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        isForeground = true;
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        isForeground = false;
     }
 
     private LinearLayout buildCalculatorView() {
@@ -286,8 +308,19 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
-        wv.setWebViewClient(new WebViewClient());
+        wv.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+        wv.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                view.evaluateJavascript(
+                    "(function(){try{var m=JSON.parse(localStorage.getItem('dudes_me')||'null');var mb=localStorage.getItem('dudes_members')||'{}';if(m&&m.phone&&window.AndroidBridge){window.AndroidBridge.setUser(m.phone,mb);}}catch(e){}})();",
+                    null
+                );
+            }
+        });
         wv.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
@@ -347,6 +380,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
         }
         if (!needed.isEmpty()) {
             ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), PERMISSION_REQUEST_CODE);
@@ -473,6 +509,25 @@ public class MainActivity extends AppCompatActivity {
             return bd.toPlainString();
         } catch (Exception e) {
             return "Error";
+        }
+    }
+
+    public class AndroidBridge {
+        @JavascriptInterface
+        public void setUser(String phone, String membersJson) {
+            SharedPreferences prefs = getSharedPreferences(DudesNotifyService.PREFS_NAME, MODE_PRIVATE);
+            prefs.edit()
+                    .putString(DudesNotifyService.KEY_PHONE, phone)
+                    .putString(DudesNotifyService.KEY_MEMBERS, membersJson != null ? membersJson : "{}")
+                    .apply();
+            ContextCompat.startForegroundService(MainActivity.this, new Intent(MainActivity.this, DudesNotifyService.class));
+        }
+
+        @JavascriptInterface
+        public void clearUser() {
+            SharedPreferences prefs = getSharedPreferences(DudesNotifyService.PREFS_NAME, MODE_PRIVATE);
+            prefs.edit().remove(DudesNotifyService.KEY_PHONE).apply();
+            stopService(new Intent(MainActivity.this, DudesNotifyService.class));
         }
     }
 }
