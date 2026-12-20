@@ -4,20 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Dude's</title>
-  <meta name="theme-color" content="#0b141a" />
+  <meta name="theme-color" content="#f0f2f5" />
   <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
-      --bg: #0b141a;
-      --bg2: #111b21;
-      --bg3: #202c33;
+      --bg: #f0f2f5;
+      --bg2: #ffffff;
+      --bg3: #f7f8fa;
       --accent: #00a884;
-      --accent2: #005c4b;
-      --text: #e9edef;
-      --muted: #8696a0;
-      --danger: #f15c6d;
-      --border: #222e35;
+      --accent2: #d9fdd3;
+      --text: #111b21;
+      --muted: #667781;
+      --danger: #ea0038;
+      --border: #e2e8f0;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -32,7 +32,7 @@
     #loginScreen { justify-content: center; align-items: center; padding: 24px; background: var(--bg); }
     .login-card {
       width: 100%; max-width: 360px; background: var(--bg2); border: 1px solid var(--border);
-      border-radius: 18px; padding: 28px 22px; text-align: center;
+      border-radius: 18px; padding: 28px 22px; text-align: center; box-shadow: 0 4px 16px rgba(0,0,0,0.06);
     }
     .logo-circle {
       width: 64px; height: 64px; border-radius: 50%; background: var(--accent2); color: var(--accent);
@@ -50,7 +50,7 @@
     .field input:focus { border-color: var(--accent); }
     .btn {
       width: 100%; padding: 13px; border-radius: 10px; border: none; background: var(--accent);
-      color: #0b141a; font-size: 16px; font-weight: 700; cursor: pointer;
+      color: #ffffff; font-size: 16px; font-weight: 700; cursor: pointer;
     }
     .btn:active { opacity: 0.85; }
     .btn-sec { background: var(--bg3); color: var(--text); }
@@ -70,7 +70,7 @@
       background: none; border: none; color: var(--text); font-size: 20px; padding: 6px 8px;
       cursor: pointer; border-radius: 50%;
     }
-    .icon-btn:active { background: rgba(255,255,255,0.08); }
+    .icon-btn:active { background: rgba(0,0,0,0.06); }
 
     /* Tabs */
     .tabs { display: flex; background: var(--bg3); border-bottom: 1px solid var(--border); }
@@ -100,27 +100,27 @@
     .row-sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
     .row-actions { display: flex; gap: 4px; }
     .badge {
-      background: var(--accent); color: #0b141a; font-size: 11px; font-weight: 700;
+      background: var(--accent); color: #ffffff; font-size: 11px; font-weight: 700;
       padding: 2px 7px; border-radius: 99px;
     }
 
     /* Chat screen */
     .vanish-banner {
-      background: #182229; color: var(--muted); font-size: 11px; text-align: center;
+      background: #f7f8fa; color: var(--muted); font-size: 11px; text-align: center;
       padding: 5px 10px; border-bottom: 1px solid var(--border);
     }
     .messages {
       flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
-      background: #0b141a;
+      background: #efeae2;
     }
     .msg {
       max-width: 78%; padding: 9px 12px; border-radius: 12px; font-size: 15px; line-height: 1.35;
       word-wrap: break-word; position: relative; user-select: text;
     }
-    .msg.me { align-self: flex-end; background: var(--accent2); border-top-right-radius: 3px; }
-    .msg.them { align-self: flex-start; background: var(--bg3); border-top-left-radius: 3px; }
+    .msg.me { align-self: flex-end; background: var(--accent2); color: #111b21; border-top-right-radius: 3px; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+    .msg.them { align-self: flex-start; background: #ffffff; color: #111b21; border-top-left-radius: 3px; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
     .msg img { max-width: 100%; border-radius: 8px; margin-bottom: 4px; display: block; }
-    .msg-time { font-size: 10px; color: rgba(233,237,239,0.65); text-align: right; margin-top: 3px; }
+    .msg-time { font-size: 10px; color: #667781; text-align: right; margin-top: 3px; }
     .composer {
       display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg2);
       border-top: 1px solid var(--border);
@@ -131,17 +131,17 @@
     }
     .send-btn {
       width: 42px; height: 42px; border-radius: 50%; border: none; background: var(--accent);
-      color: #0b141a; font-size: 18px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+      color: #ffffff; font-size: 18px; font-weight: 700; cursor: pointer; flex-shrink: 0;
     }
 
     /* Status & Modals */
     .fab {
       position: fixed; right: 18px; bottom: 22px; width: 56px; height: 56px; border-radius: 50%;
-      background: var(--accent); color: #0b141a; border: none; font-size: 26px; font-weight: 700;
+      background: var(--accent); color: #ffffff; border: none; font-size: 26px; font-weight: 700;
       box-shadow: 0 4px 14px rgba(0,0,0,0.45); cursor: pointer; z-index: 5;
     }
     .modal {
-      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.82); z-index: 50;
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50;
       align-items: center; justify-content: center; padding: 18px;
     }
     .modal.active { display: flex; }
@@ -157,7 +157,7 @@
 
     /* Call Screen */
     #callScreen {
-      position: fixed; inset: 0; background: #0a1014; z-index: 100; display: none;
+      position: fixed; inset: 0; background: #0a1014; color: #ffffff; z-index: 100; display: none;
       flex-direction: column; justify-content: space-between; align-items: center; padding: 36px 20px;
     }
     #callScreen.active { display: flex; }
@@ -186,7 +186,7 @@
 
     /* Status Viewer */
     #statusViewer {
-      position: fixed; inset: 0; background: #000; z-index: 90; display: none;
+      position: fixed; inset: 0; background: #000; color: #ffffff; z-index: 90; display: none;
       flex-direction: column; justify-content: space-between; padding: 18px;
     }
     #statusViewer.active { display: flex; }
