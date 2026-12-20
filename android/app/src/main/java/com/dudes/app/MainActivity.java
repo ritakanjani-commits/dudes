@@ -48,8 +48,11 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        getWindow().setStatusBarColor(Color.parseColor("#F5F6F8"));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+
         rootLayout = new FrameLayout(this);
-        rootLayout.setBackgroundColor(Color.parseColor("#121212"));
+        rootLayout.setBackgroundColor(Color.parseColor("#F5F6F8"));
 
         calculatorLayout = buildCalculatorView();
         webView = buildWebView();
@@ -66,7 +69,7 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout buildCalculatorView() {
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setBackgroundColor(Color.parseColor("#121212"));
+        container.setBackgroundColor(Color.parseColor("#F5F6F8"));
         int pad = dp(16);
         container.setPadding(pad, dp(32), pad, dp(20));
 
@@ -79,7 +82,7 @@ public class MainActivity extends AppCompatActivity {
 
         exprView = new TextView(this);
         exprView.setText("");
-        exprView.setTextColor(Color.parseColor("#8E8E93"));
+        exprView.setTextColor(Color.parseColor("#6B7280"));
         exprView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         exprView.setGravity(Gravity.END);
         exprView.setSingleLine(false);
@@ -87,7 +90,7 @@ public class MainActivity extends AppCompatActivity {
 
         resultView = new TextView(this);
         resultView.setText("0");
-        resultView.setTextColor(Color.WHITE);
+        resultView.setTextColor(Color.parseColor("#111827"));
         resultView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 54);
         resultView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         resultView.setGravity(Gravity.END);
@@ -130,23 +133,33 @@ public class MainActivity extends AppCompatActivity {
         btn.setText(label);
         btn.setAllCaps(false);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        btn.setStateListAnimator(null);
 
         int bgColor;
-        int textColor = Color.WHITE;
+        int textColor;
+        int strokeColor = Color.TRANSPARENT;
         if ("=".equals(label)) {
             bgColor = Color.parseColor("#FF9500");
+            textColor = Color.WHITE;
         } else if ("÷".equals(label) || "×".equals(label) || "-".equals(label) || "+".equals(label)) {
-            bgColor = Color.parseColor("#FF9500");
+            bgColor = Color.parseColor("#FFF4E5");
+            textColor = Color.parseColor("#EA580C");
         } else if ("C".equals(label) || "⌫".equals(label) || "%".equals(label)) {
-            bgColor = Color.parseColor("#3A3A3C");
+            bgColor = Color.parseColor("#E5E7EB");
+            textColor = Color.parseColor("#1F2937");
         } else {
-            bgColor = Color.parseColor("#242426");
+            bgColor = Color.WHITE;
+            textColor = Color.parseColor("#111827");
+            strokeColor = Color.parseColor("#E5E7EB");
         }
 
         GradientDrawable shape = new GradientDrawable();
         shape.setShape(GradientDrawable.RECTANGLE);
         shape.setCornerRadius(dp(24));
         shape.setColor(bgColor);
+        if (strokeColor != Color.TRANSPARENT) {
+            shape.setStroke(dp(1), strokeColor);
+        }
         btn.setBackground(shape);
         btn.setTextColor(textColor);
 
@@ -243,6 +256,9 @@ public class MainActivity extends AppCompatActivity {
         exprView.setText("");
         resultView.setText("0");
 
+        getWindow().setStatusBarColor(Color.parseColor("#0b141a"));
+        getWindow().getDecorView().setSystemUiVisibility(0);
+
         calculatorLayout.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
         requestRuntimePermissions();
@@ -313,6 +329,8 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 webView.setVisibility(View.GONE);
                 calculatorLayout.setVisibility(View.VISIBLE);
+                getWindow().setStatusBarColor(Color.parseColor("#F5F6F8"));
+                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
             }
         } else {
             super.onBackPressed();
