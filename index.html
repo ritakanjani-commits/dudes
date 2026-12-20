@@ -77,6 +77,7 @@
     .tab {
       flex: 1; text-align: center; padding: 12px 0; font-size: 14px; font-weight: 600;
       color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer;
+      touch-action: manipulation; -webkit-tap-highlight-color: transparent;
     }
     .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 
@@ -85,6 +86,7 @@
     .row {
       display: flex; align-items: center; padding: 13px 16px; gap: 14px;
       border-bottom: 1px solid var(--border); cursor: pointer;
+      touch-action: manipulation; -webkit-tap-highlight-color: transparent;
     }
     .row:active { background: var(--bg2); }
     .avatar {
@@ -645,7 +647,7 @@ function connectMQTT() {
               statusManifests[ph] = data;
               tryAssembleStatus(ph);
             } else {
-              statusMap[ph] = data;
+              setStatusEntry(ph, data);
               renderStatusList();
             }
           }
@@ -851,20 +853,49 @@ function openStatusModal() {
   document.getElementById("statusModal").classList.add("active");
 }
 
+const statusAssembling = {};
+function dataUrlToBlobUrl(dataUrl) {
+  if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return dataUrl;
+  try {
+    const comma = dataUrl.indexOf(",");
+    if (comma === -1) return dataUrl;
+    const header = dataUrl.slice(5, comma);
+    const mime = header.split(";")[0] || "application/octet-stream";
+    const bin = atob(dataUrl.slice(comma + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  } catch (e) {
+    return dataUrl;
+  }
+}
+function setStatusEntry(ph, st) {
+  const prev = statusMap[ph];
+  if (prev && prev !== st) {
+    if (prev._videoUrl && prev._videoUrl.startsWith("blob:")) try { URL.revokeObjectURL(prev._videoUrl); } catch (e) {}
+    if (prev._imgUrl && prev._imgUrl.startsWith("blob:")) try { URL.revokeObjectURL(prev._imgUrl); } catch (e) {}
+  }
+  if (st.video && !st._videoUrl) st._videoUrl = dataUrlToBlobUrl(st.video);
+  if (st.img && !st._imgUrl) st._imgUrl = dataUrlToBlobUrl(st.img);
+  statusMap[ph] = st;
+}
 async function tryAssembleStatus(ph) {
   const m = statusManifests[ph];
   if (!m || !m.chunked) return;
+  if (statusMap[ph] && statusMap[ph].ts === m.ts) return;
+  if (statusAssembling[ph] === m.id) return;
   const bag = statusChunks[ph] && statusChunks[ph][String(m.id)];
   if (!bag) return;
   for (let i = 0; i < m.total; i++) {
     if (typeof bag[i] !== "string") return;
   }
+  statusAssembling[ph] = m.id;
   let fullStr = "";
   for (let i = 0; i < m.total; i++) fullStr += bag[i];
   try {
     const st = await decryptObj(fullStr);
     if (st && st.ts && Date.now() - st.ts < 86400000) {
-      statusMap[ph] = st;
+      setStatusEntry(ph, st);
       renderStatusList();
     }
   } catch (e) {}
@@ -964,7 +995,7 @@ async function postStatus() {
   const finish = async (img, video) => {
     setBtn("Upload ho raha hai...", true);
     const st = { name: me.name, text, img: img || "", video: video || "", ts: Date.now() };
-    statusMap[me.phone] = st;
+    setStatusEntry(me.phone, st);
     renderStatusList();
     closeModal("statusModal");
     document.getElementById("statusText").value = "";
@@ -1039,13 +1070,48 @@ function viewStatus(ph) {
   if (!s) return;
   document.getElementById("svName").textContent = s.name;
   document.getElementById("svTime").textContent = new Date(s.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  document.getElementById("svBody").innerHTML =
-    (s.video ? `<video src="${s.video}" controls autoplay playsinline style="max-width:100%;max-height:75vh;border-radius:10px;"></video>` : '') +
-    (s.img ? `<img src="${s.img}" />` : '') +
-    (s.text ? `<div class="sv-text">${esc(s.text)}</div>` : '');
+  const body = document.getElementById("svBody");
+  body.innerHTML = "";
+  let vidEl = null;
+  if (s.video) {
+    if (!s._videoUrl) s._videoUrl = dataUrlToBlobUrl(s.video);
+    vidEl = document.createElement("video");
+    vidEl.src = s._videoUrl;
+    vidEl.controls = true;
+    vidEl.autoplay = true;
+    vidEl.playsInline = true;
+    vidEl.preload = "auto";
+    vidEl.style.cssText = "max-width:100%;max-height:75vh;border-radius:10px;";
+    body.appendChild(vidEl);
+  }
+  if (s.img) {
+    if (!s._imgUrl) s._imgUrl = dataUrlToBlobUrl(s.img);
+    const imgEl = document.createElement("img");
+    imgEl.src = s._imgUrl;
+    body.appendChild(imgEl);
+  }
+  if (s.text) {
+    const txtEl = document.createElement("div");
+    txtEl.className = "sv-text";
+    txtEl.textContent = s.text;
+    body.appendChild(txtEl);
+  }
   document.getElementById("statusViewer").classList.add("active");
+  if (vidEl) {
+    const p = vidEl.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(() => {
+        vidEl.muted = true;
+        vidEl.play().catch(() => {});
+      });
+    }
+  }
 }
 function closeStatusViewer() {
+  const v = document.querySelector("#svBody video");
+  if (v) {
+    try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {}
+  }
   document.getElementById("svBody").innerHTML = "";
   document.getElementById("statusViewer").classList.remove("active");
 }
