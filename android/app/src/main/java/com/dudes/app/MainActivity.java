@@ -1,6 +1,7 @@
 package com.dudes.app;
 
 import android.Manifest;
+import android.app.NotificationManager;
 import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.Intent;
@@ -46,6 +47,7 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout calculatorLayout;
     private WebView webView;
     private boolean webLoaded = false;
+    private boolean skipNextLock = false;
     public static volatile boolean isForeground = false;
 
     private TextView exprView;
@@ -89,6 +91,14 @@ public class MainActivity extends AppCompatActivity {
         if (intent != null && intent.getBooleanExtra("from_notif", false)) {
             lockToCalculator(true);
         }
+        clearAlertNotifications();
+    }
+
+    private void clearAlertNotifications() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.cancel(DudesNotifyService.MSG_NOTIF_ID);
+        }
     }
 
     private void lockToCalculator(boolean resetToHome) {
@@ -112,12 +122,22 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         isForeground = true;
+        skipNextLock = false;
+        clearAlertNotifications();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         isForeground = false;
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!isChangingConfigurations() && !skipNextLock && webView != null && webView.getVisibility() == View.VISIBLE) {
+            lockToCalculator(true);
+        }
     }
 
     private LinearLayout buildCalculatorView() {
@@ -370,9 +390,11 @@ public class MainActivity extends AppCompatActivity {
                             intent.setType("video/*");
                         }
                     }
+                    skipNextLock = true;
                     startActivityForResult(Intent.createChooser(intent, "Select Media"), FILE_CHOOSER_REQUEST_CODE);
                     return true;
                 } catch (Exception e) {
+                    skipNextLock = false;
                     fileUploadCallback = null;
                     return false;
                 }
@@ -411,6 +433,7 @@ public class MainActivity extends AppCompatActivity {
             needed.add(Manifest.permission.POST_NOTIFICATIONS);
         }
         if (!needed.isEmpty()) {
+            skipNextLock = true;
             ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), PERMISSION_REQUEST_CODE);
         }
     }

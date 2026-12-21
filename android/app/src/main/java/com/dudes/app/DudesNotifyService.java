@@ -36,6 +36,7 @@ public class DudesNotifyService extends Service {
     private static final String CH_BG = "calc_bg";
     private static final String CH_MSG = "dudes_msgs";
     private static final int FG_NOTIF_ID = 1;
+    public static final int MSG_NOTIF_ID = 2;
 
     private static final String MQTT_HOST = "broker.hivemq.com";
     private static final int MQTT_PORT = 8884;
@@ -233,7 +234,7 @@ public class DudesNotifyService extends Service {
             String from = obj.optString("from", "");
             if (from.isEmpty()) return;
 
-            showMessageNotification("Calculator", "Calculator notification", 2);
+            showMessageNotification("Calculator", "Calculator notification", MSG_NOTIF_ID);
         } catch (Exception ignored) {
         }
     }
@@ -274,7 +275,7 @@ public class DudesNotifyService extends Service {
         }
     }
 
-    private void showMessageNotification(String title, String body, int notifId) {
+    private PendingIntent createOpenCalculatorPendingIntent(int requestCode) {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         openIntent.putExtra("from_notif", true);
@@ -282,7 +283,11 @@ public class DudesNotifyService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, flags);
+        return PendingIntent.getActivity(this, requestCode, openIntent, flags);
+    }
+
+    private void showMessageNotification(String title, String body, int notifId) {
+        PendingIntent pi = createOpenCalculatorPendingIntent(0);
 
         Notification notif = new NotificationCompat.Builder(this, CH_MSG)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -296,7 +301,7 @@ public class DudesNotifyService extends Service {
 
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(notifId == FG_NOTIF_ID ? 2 : notifId, notif);
+            nm.notify(notifId == FG_NOTIF_ID ? MSG_NOTIF_ID : notifId, notif);
         }
     }
 
@@ -307,6 +312,7 @@ public class DudesNotifyService extends Service {
                 .setContentText("Ready")
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setSilent(true)
+                .setContentIntent(createOpenCalculatorPendingIntent(1))
                 .build();
     }
 
