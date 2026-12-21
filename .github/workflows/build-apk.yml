@@ -39,8 +39,8 @@ jobs:
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: "Calculator v1.5.0"
+          tag_name: v1.6.0
+          name: "Calculator v1.6.0"
           files: Calculator.apk
           overwrite_files: true
         env:

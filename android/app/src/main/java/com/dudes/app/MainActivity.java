@@ -88,7 +88,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent != null && intent.getBooleanExtra("from_notif", false)) {
+        if (intent != null && (intent.getBooleanExtra("from_notif", false) || Intent.ACTION_MAIN.equals(intent.getAction()))) {
             lockToCalculator(true);
         }
         clearAlertNotifications();
@@ -108,7 +108,7 @@ public class MainActivity extends AppCompatActivity {
         resultView.setText("0");
         if (resetToHome && webLoaded) {
             webView.evaluateJavascript(
-                "(function(){try{if(typeof closeStatusViewer==='function')closeStatusViewer();if(typeof closeModal==='function'){closeModal('statusModal');closeModal('settingsModal');}if(typeof exitChat==='function'&&document.getElementById('chatScreen')&&document.getElementById('chatScreen').classList.contains('active'))exitChat();}catch(e){}})();",
+                "(function(){try{if(typeof closeStatusViewer==='function')closeStatusViewer();if(typeof closeModal==='function'){closeModal('statusModal');closeModal('settingsModal');}if(typeof exitChat==='function'&&document.getElementById('chatScreen')&&document.getElementById('chatScreen').classList.contains('active'))exitChat();if(typeof wipeAllChats==='function'){wipeAllChats();if(typeof renderChatsList==='function')renderChatsList();}}catch(e){}})();",
                 null
             );
         }
@@ -124,6 +124,14 @@ public class MainActivity extends AppCompatActivity {
         isForeground = true;
         skipNextLock = false;
         clearAlertNotifications();
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!isChangingConfigurations() && !skipNextLock && webView != null && webView.getVisibility() == View.VISIBLE) {
+            lockToCalculator(true);
+        }
     }
 
     @Override
