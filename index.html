@@ -288,7 +288,13 @@
       <div class="tab" data-tab="status" onclick="switchTab('status')">Status</div>
       <div class="tab" data-tab="calls" onclick="switchTab('calls')">Calls</div>
     </div>
-    <div id="tabChats" class="list"></div>
+    <div id="tabChats" class="list">
+      <div id="chatLookupBox" style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center;">
+        <input id="chatSearchPhone" type="tel" inputmode="numeric" maxlength="10" placeholder="10 digit number daalo" style="flex:1;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:15px;outline:none;" onkeydown="if(event.key==='Enter')openChatByNumber()" />
+        <button class="btn" style="width:auto;padding:10px 16px;margin-top:0;" onclick="openChatByNumber()">Chat</button>
+      </div>
+      <div id="chatRows"></div>
+    </div>
     <div id="tabStatus" class="list" style="display:none;"></div>
     <div id="tabCalls" class="list" style="display:none;"></div>
     <button id="statusFab" class="fab" style="display:none;" onclick="openStatusModal()">+</button>
@@ -413,6 +419,7 @@ let peerReady = false;
 // RAM-only state (NEVER persisted for chat history)
 let onlineMap = {};
 let ramChats = {};      // { phone: [ { from, text, img, ts } ] }
+let sessionChats = {};  // { phone: true } - only chats opened by number or messaged in this session
 let unreadMap = {};     // { phone: count }
 let statusMap = {};     // { phone: { name, text, img, ts } }
 let statusManifests = {};
@@ -736,15 +743,16 @@ function switchTab(tab) {
 }
 
 function renderChatsList() {
-  const el = document.getElementById("tabChats");
-  const others = Object.keys(members).filter(ph => ph !== me.phone);
-  if (!others.length) {
+  const el = document.getElementById("chatRows");
+  if (!el) return;
+  const visible = Object.keys(sessionChats).filter(ph => ph !== me.phone && members[ph]);
+  if (!visible.length) {
     el.innerHTML = `<div style="padding:36px 20px;text-align:center;color:var(--muted);">
-      Abhi koi aur member add nahi hai.<br><br>Upar ⚙️ Settings me jaake 2 ya 3 numbers add karo.
+      Jisse chat karni ho uska 10 digit number upar daalo.
     </div>`;
     return;
   }
-  el.innerHTML = others.map(ph => {
+  el.innerHTML = visible.map(ph => {
     const m = members[ph];
     const on = !!onlineMap[ph];
     const unread = unreadMap[ph] || 0;
@@ -752,7 +760,7 @@ function renderChatsList() {
       <div class="avatar">${m.name[0].toUpperCase()}</div>
       <div class="row-mid">
         <div class="row-name">${esc(m.name)} <span class="dot ${on ? 'on' : ''}"></span></div>
-        <div class="row-sub">${on ? 'Online' : 'Offline'} • ${ph}</div>
+        <div class="row-sub">${on ? 'Online' : 'Offline'}</div>
       </div>
       ${unread ? `<span class="badge">${unread}</span>` : ''}
       <div class="row-actions" onclick="event.stopPropagation()">
@@ -763,7 +771,19 @@ function renderChatsList() {
   }).join("");
 }
 
+function openChatByNumber() {
+  const inp = document.getElementById("chatSearchPhone");
+  const ph = cleanPhone(inp ? inp.value : "");
+  if (ph.length !== 10) { alert("10 digit mobile number daalo"); return; }
+  if (ph === me.phone) { alert("Apna number nahi daal sakte"); return; }
+  if (!members[ph]) { alert("Ye number registered nahi hai"); return; }
+  if (inp) inp.value = "";
+  sessionChats[ph] = true;
+  openChat(ph);
+}
+
 function openChat(phone) {
+  sessionChats[phone] = true;
   currentChatPhone = phone;
   unreadMap[phone] = 0;
   renderChatsList();
@@ -791,6 +811,7 @@ function exitChat() {
 function wipeAllChats() {
   ramChats = {};
   unreadMap = {};
+  sessionChats = {};
   if (currentChatPhone) {
     document.getElementById("chatMessages").innerHTML = "";
   }
@@ -806,6 +827,7 @@ window.addEventListener("pagehide", wipeAllChats);
 
 function handleIncomingMessage(data) {
   if (!data || !data.from || !members[data.from]) return;
+  sessionChats[data.from] = true;
   if (!ramChats[data.from]) ramChats[data.from] = [];
   ramChats[data.from].push({ from: data.from, text: data.text || "", img: data.img || "", ts: data.ts || Date.now() });
   if (currentChatPhone === data.from) {
@@ -1178,15 +1200,15 @@ async function startCall(phone, video) {
   const targetPeerId = `dudes_${GROUP_ID}_${phone}`;
   const call = peer.call(targetPeerId, localStream, { metadata: { video: !!video } });
   activeCall = call;
-  callLogs.unshift({ name: members[phone]?.name || phone, phone, video, dir: "Outgoing", ts: Date.now() });
+  callLogs.unshift({ name: members[phone]?.name || "Unknown", phone, video, dir: "Outgoing", ts: Date.now() });
   renderCallsList();
-  openCallUI(members[phone]?.name || phone, video ? "Video Calling..." : "Voice Calling...", video, false);
+  openCallUI(members[phone]?.name || "Unknown", video ? "Video Calling..." : "Voice Calling...", video, false);
   setupCallHandlers(call);
 }
 
 function showIncomingCall(call, callerPhone, video) {
   activeCall = call;
-  const name = members[callerPhone]?.name || callerPhone;
+  const name = members[callerPhone]?.name || "Unknown";
   callLogs.unshift({ name, phone: callerPhone, video, dir: "Incoming", ts: Date.now() });
   renderCallsList();
   openCallUI(name, video ? "Incoming Video Call..." : "Incoming Voice Call...", video, true);
@@ -1302,7 +1324,7 @@ function renderCallsList() {
 
 // ======== SETTINGS & ADMIN ========
 function openSettings() {
-  document.getElementById("meLabel").textContent = `Logged in: ${me.name} (${me.phone})`;
+  document.getElementById("meLabel").textContent = `Logged in: ${me.name}`;
   document.getElementById("adminSection").style.display = me.admin ? "block" : "none";
   if (me.admin) renderMembersAdmin();
   document.getElementById("settingsModal").classList.add("active");
